@@ -557,7 +557,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
 
   $("askForm").addEventListener("submit", e => { e.preventDefault(); const v = $("askId").value.trim(); if (/^[0-9]{4,12}$/.test(v)) location.hash = v; });
-  $("refresh").addEventListener("click", () => { lastHistAt = 0; load(); });
+  $("refresh").addEventListener("click", () => {
+    $("refresh").disabled = true;
+    location.replace(location.pathname + "?v=" + Date.now() + location.hash);
+  });
   window.addEventListener("hashchange", start);
   renderChecks();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && deviceId) load(); });
