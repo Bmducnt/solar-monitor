@@ -60,6 +60,23 @@ button[disabled]{opacity:.55;cursor:default}
 .ask{display:flex;gap:8px;margin-top:14px}
 .ask input{flex:1;min-width:0;font:inherit;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
 [hidden]{display:none!important}
+.alerts{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.alerts li{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.alerts .t{display:flex;align-items:baseline;gap:8px;font-weight:600;margin-bottom:4px}
+.alerts .tag{flex:none;font-size:.75rem;font-weight:600;padding:1px 8px;border-radius:999px}
+.alerts li[data-tone="bad"] .tag{background:var(--bad-bg);color:var(--bad)}
+.alerts li[data-tone="warn"] .tag{background:var(--warn-bg);color:var(--warn)}
+.alerts .d{color:var(--ink-2);font-size:.9375rem}
+.alerts .todo{margin-top:8px;font-size:.9375rem}
+.alerts .todo b{font-weight:600}
+.empty{color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.checks{margin:0;padding:0;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.checks li{border-top:1px solid var(--line)}
+.checks li:first-child{border-top:0}
+.checks label{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;cursor:pointer}
+.checks input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--ok)}
+.checks .why{display:block;color:var(--ink-2);font-size:.875rem}
+.checks input:checked + span{color:var(--ink-2);text-decoration:line-through;text-decoration-color:var(--ink-2)}
 .axis{fill:var(--ink-2);font-size:11px;font-family:inherit}
 .grid{stroke:var(--line);stroke-width:1}
 </style>
@@ -77,6 +94,10 @@ button[disabled]{opacity:.55;cursor:default}
   <div class="meta"><span id="updated"></span><button id="refresh" type="button">Tải lại</button></div>
 
   <div id="body" hidden>
+    <h2>Cảnh báo bất thường</h2>
+    <ul class="alerts" id="alerts"></ul>
+    <p class="empty" id="noAlerts" hidden>Không thấy gì bất thường trong số liệu từ hôm qua tới giờ.</p>
+
     <h2>Lúc này</h2>
     <ul class="rows">
       <li><span class="k">Áp bình</span><span class="v" id="rBatt"></span></li>
@@ -100,6 +121,10 @@ button[disabled]{opacity:.55;cursor:default}
       <div class="legend"><span><i class="sw" style="background:var(--volt)"></i>Hôm nay</span><span><i class="sw" style="background:var(--ink-2)"></i>Hôm qua</span></div>
       <svg id="voltChart" viewBox="0 0 340 170" role="img" aria-label="Áp bình trung bình từng giờ, hôm nay và hôm qua"></svg>
     </div>
+    <h2>Việc cần làm ở hệ thống</h2>
+    <ul class="checks" id="checks"></ul>
+    <p class="note">Đánh dấu chỉ lưu trên điện thoại này.</p>
+
     <p class="note">Bình 24V nghỉ (không sạc, không tải) từ 24V trở lên là ổn. Đang sạc thì áp cao hơn, tới 27,6–29V khi gần đầy. Dưới 21V là bình rất yếu.</p>
   </div>
 </main>
@@ -111,7 +136,7 @@ button[disabled]{opacity:.55;cursor:default}
   const nf1 = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1});
   const nf0 = new Intl.NumberFormat("vi-VN",{maximumFractionDigits:0});
   const SVGNS = "http://www.w3.org/2000/svg";
-  let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null;
+  let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null;
 
   function readId(){
     const h = decodeURIComponent(location.hash.slice(1)).trim();
@@ -204,6 +229,93 @@ button[disabled]{opacity:.55;cursor:default}
     }
   }
 
+
+  const CHECKS = [
+    ["gas","Dời bình gas ra xa dàn bình","Lúc sạc gần đầy, ắc quy chì xì khí hydro."],
+    ["limit","Hạ LIMIT A trên bộ sạc xuống 12–14A","Hai bình khoảng 70Ah, sạc 25A làm bình nóng và nhanh hỏng."],
+    ["fuse50","Lắp cầu chì 50A trên dây dương từ bình lên bộ sạc","Chập dây thì cầu chì ngắt trước khi dây cháy."],
+    ["fuse15","Lắp cầu chì 15A trên dây ra đèn quạt",""],
+    ["wire","Thay dây bình bằng dây 10mm² liền một đoạn, bắt đầu cos","Bỏ các chỗ nối xoắn quấn băng dính."],
+    ["lvd","Lắp bộ ngắt khi bình yếu (LVD) cho đèn quạt","Ngắt ở 23,6V, đóng lại ở 25,6V, để bình không tụt sâu ban đêm."],
+    ["dc","Kiểm tra cầu dao tấm pin là loại DC","Cầu dao AC có thể không dập được hồ quang điện một chiều."],
+    ["night","Tối gạt cầu dao tấm pin OFF, sáng gạt ON","Làm tới khi hết cảnh báo rò ngược ban đêm."]
+  ];
+  function loadChecks(){ try { return JSON.parse(localStorage.getItem("mppt-checks") || "{}") || {}; } catch (e) { return {}; } }
+  function renderChecks(){
+    const done = loadChecks(), ul = $("checks"); ul.replaceChildren();
+    CHECKS.forEach(([id, title, why]) => {
+      const li = document.createElement("li"), lb = document.createElement("label"), cb = document.createElement("input"), sp = document.createElement("span");
+      cb.type = "checkbox"; cb.checked = !!done[id];
+      cb.addEventListener("change", () => { const d = loadChecks(); d[id] = cb.checked; try { localStorage.setItem("mppt-checks", JSON.stringify(d)); } catch (e) {} });
+      sp.textContent = title;
+      if (why){ const w = document.createElement("span"); w.className = "why"; w.textContent = why; sp.appendChild(w); }
+      lb.append(cb, sp); li.appendChild(lb); ul.appendChild(li);
+    });
+  }
+
+  const hrs = list => { if (!list.length) return ""; const f = list[0], l = list[list.length-1]; return f === l ? f+"h" : f+"h–"+(l+1)+"h"; };
+  function computeAlerts(){
+    const out = [];
+    if (!lastBoard) return out;
+    const {b, ageMin} = lastBoard;
+    if (b.offline || ageMin > 15)
+      out.push(["bad","Bộ sạc mất kết nối", isFinite(ageMin) ? "Lần cuối gửi số lúc "+hhmm(Date.now()-ageMin*60e3)+"." : "Máy không gửi số liệu.", "Xem Wi-Fi ở nhà còn không, màn bộ sạc còn sáng không. Màn tắt là bình đã cạn dưới 21V."]);
+    if (!b.offline){
+      if (b.batt > 9 && b.batt < 17)
+        out.push(["bad","Máy có thể đang nhận nhầm hệ 12V","Áp bình chỉ "+nf1.format(b.batt)+"V, máy coi như bình 12V đã đầy nên không sạc.","Đo từng bình. Bình còn tốt thì câu mồi nguồn 24V cho máy nhận lại hệ 24V."]);
+      else if (b.batt < 21)
+        out.push(["bad","Bình rất yếu","Áp bình "+nf1.format(b.batt)+"V, dưới 21V.","Tắt đèn quạt tới khi có nắng. Đo từng bình, bình nào dưới 10,5V là đã hỏng."]);
+      if (b.batt > 29.6)
+        out.push(["bad","Áp sạc quá cao","Áp bình "+nf1.format(b.batt)+"V, cao hơn mức nạp đầy 29,0V.","Xem lại cài đặt bộ sạc: Leads, mỗi bình 13,8V. Bình nóng hoặc sôi thì gạt cầu dao tấm pin OFF."]);
+      if (b.amp > 15)
+        out.push(["warn","Dòng sạc cao so với bình","Đang sạc "+nf1.format(b.amp)+"A, hai bình khoảng 70Ah chỉ nên nhận 12–14A.","Vào cài đặt LIMIT A trên bộ sạc, hạ xuống 12–14A."]);
+      if (b.temp >= 60 || b.code === 5)
+        out.push(["bad","Bộ sạc quá nóng","Nhiệt độ máy "+nf0.format(b.temp)+"°C.","Để máy chỗ thoáng, không che lỗ tản nhiệt, hạ LIMIT A."]);
+      if (b.code === 8 || b.code === 9)
+        out.push(["bad","Máy báo lỗi dòng",STATUS[b.code]+".","Gạt cầu dao tấm pin OFF, kiểm tra dây và cọc bình có lỏng, cháy sém không."]);
+    }
+    if (hist){
+      const leak = [], isLeak = (day, h) => { const v = hist.a[day][h]; return v != null && v > 0.3; };
+      [19,20,21,22,23].forEach(h => { if (isLeak("y", h)) leak.push(h); });
+      [0,1,2,3,4,19,20,21,22,23].forEach(h => { if (h <= hist.curHour && isLeak("t", h)) leak.push(h); });
+      if (leak.length)
+        out.push(["warn","Ban đêm máy vẫn có dòng sạc","Không có nắng mà máy báo dòng ở "+leak.length+" giờ ban đêm (từ "+leak[0]+"h). Máy đang rò điện từ bình ngược lên tấm pin.","Tối gạt cầu dao tấm pin OFF, sáng gạt ON. Báo Ngọc Vũ nếu máy mới."]);
+      const drops = [];
+      for (const day of ["y","t"]){
+        const v = hist.v[day];
+        for (let h = 1; h < 24; h++) if (v[h] != null && v[h-1] != null && v[h-1] - v[h] >= 2.5) drops.push([day, h, v[h-1], v[h]]);
+      }
+      if (drops.length){
+        const [day, h, from, to] = drops[drops.length-1];
+        out.push(["bad","Bình tụt áp rất nhanh",(day === "t" ? "Hôm nay" : "Hôm qua")+" lúc "+h+"h, áp bình rơi từ "+nf1.format(from)+"V xuống "+nf1.format(to)+"V trong một giờ.","Đo riêng từng bình. Một bình gần 0V là bình đó đã chết, phải tháo ra. Tắt bớt tải ban đêm."]);
+      }
+      const noCharge = [];
+      for (let h = 8; h < 16; h++){
+        if (h >= hist.curHour) break;
+        const P = hist.pv.t[h], A = hist.a.t[h], V = hist.v.t[h];
+        if (P != null && A != null && P > 30 && A < 0.5 && (V == null || V < 27)) noCharge.push(h);
+      }
+      if (noCharge.length)
+        out.push(["warn","Có nắng mà không sạc","Hôm nay "+hrs(noCharge)+": tấm pin trên 30V mà dòng sạc gần 0.","Xem màn bộ sạc báo gì. Thử tắt mở lại máy (cầu dao OFF, tháo dây bình 10 giây, bắt lại, cầu dao ON)."]);
+    }
+    return out;
+  }
+  function renderAlerts(){
+    const list = computeAlerts(), ul = $("alerts"); ul.replaceChildren();
+    list.forEach(([tone, title, detail, todo]) => {
+      const li = document.createElement("li"); li.dataset.tone = tone;
+      const t = document.createElement("div"); t.className = "t";
+      const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = tone === "bad" ? "Gấp" : "Nên xem";
+      const tt = document.createElement("span"); tt.textContent = title;
+      t.append(tag, tt);
+      const d = document.createElement("p"); d.className = "d"; d.textContent = detail;
+      const td = document.createElement("p"); td.className = "todo";
+      const bb = document.createElement("b"); bb.textContent = "Việc cần làm: "; td.append(bb, document.createTextNode(todo));
+      li.append(t, d, td); ul.appendChild(li);
+    });
+    ul.hidden = !list.length; $("noAlerts").hidden = !!list.length;
+  }
+
   async function loadHistory(){
     const now = Date.now(), p = localParts(now);
     const startLocalMidnightUtc = Date.UTC(p.y, p.m, p.d) - tz*3600e3 - 24*3600e3;
@@ -211,14 +323,17 @@ button[disabled]{opacity:.55;cursor:default}
     if (!r.ok) throw new Error("history " + r.status);
     const rows = await r.json();
     const mk = () => Array(24).fill(null);
-    const w = {t:mk(), y:mk()}, v = {t:mk(), y:mk()};
+    const w = {t:mk(), y:mk()}, v = {t:mk(), y:mk()}, a = {t:mk(), y:mk()}, pv = {t:mk(), y:mk()};
     const todayKey = p.y*400 + p.m*32 + p.d;
     (Array.isArray(rows) ? rows : []).forEach(row => {
       const lp = localParts(Date.parse(row.hourStart)), key = lp.y*400 + lp.m*32 + lp.d;
       const which = key === todayKey ? "t" : "y";
       if (Number.isFinite(row.avgWatt)) w[which][lp.h] = Math.max(0, row.avgWatt);
       if (Number.isFinite(row.avgBattery) && row.avgBattery > 0) v[which][lp.h] = row.avgBattery/100;
+      if (Number.isFinite(row.avgCurrent)) a[which][lp.h] = row.avgCurrent/1000;
+      if (Number.isFinite(row.avgPv)) pv[which][lp.h] = row.avgPv/100;
     });
+    hist = {w, v, a, pv, curHour: p.h};
     if (live && w.t[p.h] == null) w.t[p.h] = live.watt;
     if (live && v.t[p.h] == null && live.batt > 0) v.t[p.h] = live.batt;
     drawChart($("wattChart"), w.t, w.y, {kind:"bar", min:0, minMax:40, step: hi => hi <= 100 ? 40 : 200});
@@ -247,7 +362,9 @@ button[disabled]{opacity:.55;cursor:default}
       }
       $("body").hidden = false;
       $("updated").textContent = "Số lúc " + (j.lastListenAt ? hhmm(j.lastListenAt) : "--:--") + " · ID " + deviceId;
+      lastBoard = {b, ageMin};
       if (Date.now() - lastHistAt > 10*60e3) await loadHistory().catch(() => {});
+      renderAlerts();
     } catch (e) {
       $("verdict").dataset.tone = "bad";
       $("vTitle").textContent = "Không đọc được số liệu";
@@ -271,6 +388,7 @@ button[disabled]{opacity:.55;cursor:default}
   $("askForm").addEventListener("submit", e => { e.preventDefault(); const v = $("askId").value.trim(); if (/^[0-9]{4,12}$/.test(v)) location.hash = v; });
   $("refresh").addEventListener("click", () => { lastHistAt = 0; load(); });
   window.addEventListener("hashchange", start);
+  renderChecks();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && deviceId) load(); });
   start();
 })();
