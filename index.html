@@ -258,7 +258,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (b.batt < 21) return ["bad","Bình rất yếu","Áp bình "+nf1.format(b.batt)+"V, dưới 21V. Tắt bớt đèn quạt để bình kịp sạc."];
     if (night && b.amp > 0.2) return ["warn","Ban đêm máy vẫn báo sạc","Không có nắng mà vẫn có dòng, máy đang rò ngược từ bình lên tấm pin. Gạt cầu dao tấm pin xuống OFF tới sáng."];
     if (day && b.pv > 30 && b.amp < 0.5 && b.batt < 27) return ["warn","Có nắng nhưng không sạc","Tấm pin "+nf1.format(b.pv)+"V mà dòng sạc gần 0. Xem trạng thái trên màn máy, thử tắt mở lại máy."];
-    if (b.batt >= 27.4 && b.amp >= 3) return ["ok","Sắp đầy, vẫn sạc mạnh","Bình đã lên "+nf1.format(b.batt)+"V, vẫn vào "+nf1.format(b.amp)+"A. Tới mốc 27,6V máy sẽ ngừng đẩy dòng."];
+    if (b.batt >= 27.4 && b.amp >= 3) return ["ok","Bình gần đầy, máy đang giảm dòng","Áp bình đã lên "+nf1.format(b.batt)+"V, máy giảm dòng dần, còn "+nf1.format(b.amp)+"A. Dòng xuống còn khoảng 1–2A là bình đầy."];
     if (b.batt >= 27.4) return ["ok","Bình gần đầy","Máy đã ngừng hoặc giảm dòng vì bình chạm mốc đầy. Dòng nhỏ lúc này là bình thường."];
     if (b.amp >= 0.5) return ["ok","Đang sạc bình thường","Đang vào bình "+nf1.format(b.amp)+"A, khoảng "+nf0.format(b.batt*b.amp)+"W."];
     if (night) return ["ok","Ban đêm, máy không sạc","Bình đang chạy tải. Sáng mai có nắng máy sẽ sạc lại."];
