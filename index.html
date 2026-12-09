@@ -6,6 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <title>Bộ sạc mặt trời</title>
+<!-- Icons: Lucide (lucide.dev), ISC License -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -84,6 +85,21 @@ button[disabled]{opacity:.55;cursor:default}
 .checks input{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--ok)}
 .checks .why{display:block;color:var(--ink-2);font-size:.875rem}
 .checks input:checked + span{color:var(--ink-2);text-decoration:line-through;text-decoration-color:var(--ink-2)}
+.ic{width:18px;height:18px;flex:none;display:inline-block;vertical-align:-3px}
+h2{display:flex;align-items:center;gap:8px}
+h2 .ic{color:var(--sun);width:20px;height:20px}
+.rows .k{display:inline-flex;align-items:center;gap:10px}
+.rows .k .ic{color:var(--ink-2)}
+.vhead{display:flex;align-items:flex-start;gap:10px}
+.vhead .ic{width:28px;height:28px;margin-top:1px}
+.verdict[data-tone="ok"] .vhead .ic{color:var(--ok)}
+.verdict[data-tone="warn"] .vhead .ic{color:var(--warn)}
+.verdict[data-tone="bad"] .vhead .ic{color:var(--bad)}
+button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
+.alerts .t .ic{align-self:center}
+.alerts li[data-tone="bad"] .t .ic{color:var(--bad)}
+.alerts li[data-tone="warn"] .t .ic{color:var(--warn)}
+.checks .ic{color:var(--ok)}
 .axis{fill:var(--ink-2);font-size:11px;font-family:inherit}
 .grid{stroke:var(--line);stroke-width:1}
 </style>
@@ -91,17 +107,17 @@ button[disabled]{opacity:.55;cursor:default}
 <body>
 <main>
   <section class="verdict" id="verdict" data-tone="">
-    <h1 id="vTitle">Đang đọc số liệu bộ sạc</h1>
+    <div class="vhead"><span id="vIcon"></span><h1 id="vTitle">Đang đọc số liệu bộ sạc</h1></div>
     <p class="hint" id="vHint">Chờ vài giây.</p>
     <form class="ask" id="askForm" hidden>
       <input id="askId" inputmode="numeric" pattern="[0-9]+" placeholder="ID bộ sạc (số trên tem)" aria-label="ID bộ sạc" required>
       <button type="submit">Xem</button>
     </form>
   </section>
-  <div class="meta"><span id="updated"></span><button id="refresh" type="button">Tải lại</button></div>
+  <div class="meta"><span id="updated"></span><button id="refresh" type="button"><span data-icon="refresh-cw"></span>Tải lại</button></div>
 
   <div id="body" hidden>
-    <h2>Bộ sạc mặt trời</h2>
+    <h2><span data-icon="sun"></span>Bộ sạc mặt trời</h2>
     <div class="soc" id="soc" data-tone="">
       <svg id="socIcon" viewBox="0 0 96 48" role="img" aria-label="Mức pin ước tính"></svg>
       <div>
@@ -111,35 +127,35 @@ button[disabled]{opacity:.55;cursor:default}
       </div>
     </div>
     <ul class="rows">
-      <li><span class="k">Áp bình</span><span class="v" id="rBatt"></span></li>
+      <li><span class="k"><span data-icon="battery"></span>Áp bình</span><span class="v" id="rBatt"></span></li>
       <li class="scale" aria-hidden="true"><svg id="scale" viewBox="0 0 320 46" preserveAspectRatio="none"></svg></li>
-      <li><span class="k">Dòng sạc</span><span class="v" id="rAmp"></span></li>
-      <li><span class="k">Công suất sạc</span><span class="v" id="rWatt"></span></li>
-      <li><span class="k">Áp tấm pin</span><span class="v" id="rPv"></span></li>
-      <li><span class="k">Đã sạc hôm nay</span><span class="v" id="rWh"></span></li>
-      <li><span class="k">Nhiệt độ máy</span><span class="v" id="rTemp"></span></li>
-      <li><span class="k">Máy báo</span><span class="v" id="rStatus"></span></li>
-      <li><span class="k">Tải dùng đêm qua</span><span class="v" id="rLoad">Đang tính</span></li>
+      <li><span class="k"><span data-icon="zap"></span>Dòng sạc</span><span class="v" id="rAmp"></span></li>
+      <li><span class="k"><span data-icon="gauge"></span>Công suất sạc</span><span class="v" id="rWatt"></span></li>
+      <li><span class="k"><span data-icon="sun"></span>Áp tấm pin</span><span class="v" id="rPv"></span></li>
+      <li><span class="k"><span data-icon="plug-zap"></span>Đã sạc hôm nay</span><span class="v" id="rWh"></span></li>
+      <li><span class="k"><span data-icon="thermometer"></span>Nhiệt độ máy</span><span class="v" id="rTemp"></span></li>
+      <li><span class="k"><span data-icon="info"></span>Máy báo</span><span class="v" id="rStatus"></span></li>
+      <li><span class="k"><span data-icon="moon"></span>Tải dùng đêm qua</span><span class="v" id="rLoad">Đang tính</span></li>
     </ul>
     <p class="note" id="loadNote"></p>
 
 
-    <h2>Công suất sạc theo giờ</h2>
+    <h2><span data-icon="chart-column"></span>Công suất sạc theo giờ</h2>
     <div class="chart">
       <div class="legend"><span><i class="sw" style="background:var(--sun)"></i>Hôm nay</span><span><i class="sw" style="background:var(--sun-soft)"></i>Hôm qua</span></div>
       <svg id="wattChart" viewBox="0 0 340 170" role="img" aria-label="Công suất sạc trung bình từng giờ, hôm nay và hôm qua"></svg>
     </div>
 
-    <h2>Áp bình theo giờ</h2>
+    <h2><span data-icon="activity"></span>Áp bình theo giờ</h2>
     <div class="chart">
       <div class="legend"><span><i class="sw" style="background:var(--volt)"></i>Hôm nay</span><span><i class="sw" style="background:var(--ink-2)"></i>Hôm qua</span></div>
       <svg id="voltChart" viewBox="0 0 340 170" role="img" aria-label="Áp bình trung bình từng giờ, hôm nay và hôm qua"></svg>
     </div>
-    <h2>Cảnh báo bất thường</h2>
+    <h2><span data-icon="triangle-alert"></span>Cảnh báo bất thường</h2>
     <ul class="alerts" id="alerts"></ul>
     <p class="empty" id="noAlerts" hidden>Không thấy gì bất thường trong số liệu từ hôm qua tới giờ.</p>
 
-    <h2>Việc cần làm ở hệ thống</h2>
+    <h2><span data-icon="clipboard-list"></span>Việc cần làm ở hệ thống</h2>
     <ul class="checks" id="checks"></ul>
     <p class="note">Đánh dấu chỉ lưu trên điện thoại này.</p>
 
@@ -155,6 +171,18 @@ button[disabled]{opacity:.55;cursor:default}
   const nf1 = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1});
   const nf0 = new Intl.NumberFormat("vi-VN",{maximumFractionDigits:0});
   const SVGNS = "http://www.w3.org/2000/svg";
+  const ICONS = {"sun": "<circle cx=\"12\" cy=\"12\" r=\"4\" /><path d=\"M12 2v2\" /><path d=\"M12 20v2\" /><path d=\"m4.93 4.93 1.41 1.41\" /><path d=\"m17.66 17.66 1.41 1.41\" /><path d=\"M2 12h2\" /><path d=\"M20 12h2\" /><path d=\"m6.34 17.66-1.41 1.41\" /><path d=\"m19.07 4.93-1.41 1.41\" />", "battery": "<rect width=\"16\" height=\"10\" x=\"2\" y=\"7\" rx=\"2\" ry=\"2\" /><line x1=\"22\" x2=\"22\" y1=\"11\" y2=\"13\" />", "battery-charging": "<path d=\"M15 7h1a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2\" /><path d=\"M6 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h1\" /><path d=\"m11 7-3 5h4l-3 5\" /><line x1=\"22\" x2=\"22\" y1=\"11\" y2=\"13\" />", "battery-low": "<rect width=\"16\" height=\"10\" x=\"2\" y=\"7\" rx=\"2\" ry=\"2\" /><line x1=\"22\" x2=\"22\" y1=\"11\" y2=\"13\" /><line x1=\"6\" x2=\"6\" y1=\"11\" y2=\"13\" />", "battery-warning": "<path d=\"M10 17h.01\" /><path d=\"M10 7v6\" /><path d=\"M14 7h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2\" /><path d=\"M22 11v2\" /><path d=\"M6 7H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2\" />", "zap": "<path d=\"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z\" />", "gauge": "<path d=\"m12 14 4-4\" /><path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />", "thermometer": "<path d=\"M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z\" />", "activity": "<path d=\"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2\" />", "moon": "<path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\" />", "chart-column": "<path d=\"M3 3v16a2 2 0 0 0 2 2h16\" /><path d=\"M18 17V9\" /><path d=\"M13 17V5\" /><path d=\"M8 17v-3\" />", "triangle-alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /><path d=\"M12 9v4\" /><path d=\"M12 17h.01\" />", "circle-check": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"m9 12 2 2 4-4\" />", "circle-alert": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\" /><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\" />", "info": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M12 16v-4\" /><path d=\"M12 8h.01\" />", "wifi-off": "<path d=\"M12 20h.01\" /><path d=\"M8.5 16.429a5 5 0 0 1 7 0\" /><path d=\"M5 12.859a10 10 0 0 1 5.17-2.69\" /><path d=\"M19 12.859a10 10 0 0 0-2.007-1.523\" /><path d=\"M2 8.82a15 15 0 0 1 4.177-2.643\" /><path d=\"M22 8.82a15 15 0 0 0-11.288-3.764\" /><path d=\"m2 2 20 20\" />", "trending-down": "<polyline points=\"22 17 13.5 8.5 8.5 13.5 2 7\" /><polyline points=\"16 17 22 17 22 11\" />", "clipboard-list": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" /><path d=\"M12 11h4\" /><path d=\"M12 16h4\" /><path d=\"M8 11h.01\" /><path d=\"M8 16h.01\" />", "plug-zap": "<path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\" /><path d=\"m2 22 3-3\" /><path d=\"M7.5 13.5 10 11\" /><path d=\"M10.5 16.5 13 14\" /><path d=\"m18 3-4 4h6l-4 4\" />", "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /><path d=\"M21 3v5h-5\" /><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /><path d=\"M8 16H3v5\" />"};
+  function iconEl(name){
+    const n = document.createElementNS(SVGNS, "svg");
+    n.setAttribute("viewBox","0 0 24 24"); n.setAttribute("fill","none"); n.setAttribute("stroke","currentColor");
+    n.setAttribute("stroke-width","2"); n.setAttribute("stroke-linecap","round"); n.setAttribute("stroke-linejoin","round");
+    n.setAttribute("aria-hidden","true"); n.setAttribute("class","ic");
+    const doc = new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg">' + (ICONS[name] || "") + "</svg>", "image/svg+xml");
+    Array.from(doc.documentElement.childNodes).forEach(c => n.appendChild(document.importNode(c, true)));
+    return n;
+  }
+  function setIcon(host, name){ host.replaceChildren(iconEl(name)); host.dataset.icon = name; }
+  document.querySelectorAll("[data-icon]").forEach(h => { h.replaceWith(iconEl(h.dataset.icon)); });
   let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null;
 
   function readId(){
@@ -392,6 +420,7 @@ button[disabled]{opacity:.55;cursor:default}
     }
     return out;
   }
+  const ALERT_ICON = {"Bộ sạc mất kết nối":"wifi-off","Máy có thể đang nhận nhầm hệ 12V":"battery-warning","Bình rất yếu":"battery-low","Áp sạc quá cao":"zap","Dòng sạc cao so với bình":"zap","Bộ sạc quá nóng":"thermometer","Máy báo lỗi dòng":"circle-alert","Ban đêm máy vẫn có dòng sạc":"moon","Bình tụt áp rất nhanh":"trending-down","Có nắng mà không sạc":"sun"};
   function renderAlerts(){
     const list = computeAlerts(), ul = $("alerts"); ul.replaceChildren();
     list.forEach(([tone, title, detail, todo]) => {
@@ -399,7 +428,7 @@ button[disabled]{opacity:.55;cursor:default}
       const t = document.createElement("div"); t.className = "t";
       const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = tone === "bad" ? "Gấp" : "Nên xem";
       const tt = document.createElement("span"); tt.textContent = title;
-      t.append(tag, tt);
+      t.append(iconEl(ALERT_ICON[title] || "circle-alert"), tag, tt);
       const d = document.createElement("p"); d.className = "d"; d.textContent = detail;
       const td = document.createElement("p"); td.className = "todo";
       const bb = document.createElement("b"); bb.textContent = "Việc cần làm: "; td.append(bb, document.createTextNode(todo));
@@ -444,6 +473,7 @@ button[disabled]{opacity:.55;cursor:default}
       const ageMin = j.lastListenAt ? (Date.now() - j.lastListenAt) / 60e3 : Infinity;
       const [tone, title, hint] = verdict(b, ageMin, localParts(Date.now()).h);
       $("verdict").dataset.tone = tone; $("vTitle").textContent = title; $("vHint").textContent = hint;
+      setIcon($("vIcon"), title.startsWith("Bộ sạc mất") ? "wifi-off" : tone === "ok" ? "circle-check" : tone === "warn" ? "circle-alert" : "triangle-alert");
       if (!b.offline){
         setVal($("rBatt"), nf1.format(b.batt), "V"); setVal($("rAmp"), nf1.format(b.amp), "A");
         setVal($("rWatt"), nf0.format(Math.floor(b.batt*b.amp)), "W"); setVal($("rPv"), nf1.format(b.pv), "V");
@@ -461,6 +491,7 @@ button[disabled]{opacity:.55;cursor:default}
       renderLoad();
     } catch (e) {
       $("verdict").dataset.tone = "bad";
+      setIcon($("vIcon"), "wifi-off");
       $("vTitle").textContent = "Không đọc được số liệu";
       $("vHint").textContent = "Mạng điện thoại hoặc trang mppt.ngocvulab.com đang lỗi. Bấm Tải lại sau ít phút.";
     } finally { btn.disabled = false; }
