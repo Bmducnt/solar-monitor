@@ -101,11 +101,7 @@ button[disabled]{opacity:.55;cursor:default}
   <div class="meta"><span id="updated"></span><button id="refresh" type="button">Tải lại</button></div>
 
   <div id="body" hidden>
-    <h2>Cảnh báo bất thường</h2>
-    <ul class="alerts" id="alerts"></ul>
-    <p class="empty" id="noAlerts" hidden>Không thấy gì bất thường trong số liệu từ hôm qua tới giờ.</p>
-
-    <h2>Lúc này</h2>
+    <h2>Bộ sạc mặt trời</h2>
     <div class="soc" id="soc" data-tone="">
       <svg id="socIcon" viewBox="0 0 96 48" role="img" aria-label="Mức pin ước tính"></svg>
       <div>
@@ -125,6 +121,7 @@ button[disabled]{opacity:.55;cursor:default}
       <li><span class="k">Máy báo</span><span class="v" id="rStatus"></span></li>
     </ul>
 
+
     <h2>Công suất sạc theo giờ</h2>
     <div class="chart">
       <div class="legend"><span><i class="sw" style="background:var(--sun)"></i>Hôm nay</span><span><i class="sw" style="background:var(--sun-soft)"></i>Hôm qua</span></div>
@@ -136,6 +133,10 @@ button[disabled]{opacity:.55;cursor:default}
       <div class="legend"><span><i class="sw" style="background:var(--volt)"></i>Hôm nay</span><span><i class="sw" style="background:var(--ink-2)"></i>Hôm qua</span></div>
       <svg id="voltChart" viewBox="0 0 340 170" role="img" aria-label="Áp bình trung bình từng giờ, hôm nay và hôm qua"></svg>
     </div>
+    <h2>Cảnh báo bất thường</h2>
+    <ul class="alerts" id="alerts"></ul>
+    <p class="empty" id="noAlerts" hidden>Không thấy gì bất thường trong số liệu từ hôm qua tới giờ.</p>
+
     <h2>Việc cần làm ở hệ thống</h2>
     <ul class="checks" id="checks"></ul>
     <p class="note">Đánh dấu chỉ lưu trên điện thoại này.</p>
