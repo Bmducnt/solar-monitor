@@ -245,7 +245,8 @@ html{scroll-behavior:smooth}
     if (b.batt < 21) return ["bad","Bình rất yếu","Áp bình "+nf1.format(b.batt)+"V, dưới 21V. Tắt bớt đèn quạt để bình kịp sạc."];
     if (night && b.amp > 0.2) return ["warn","Ban đêm máy vẫn báo sạc","Không có nắng mà vẫn có dòng, máy đang rò ngược từ bình lên tấm pin. Gạt cầu dao tấm pin xuống OFF tới sáng."];
     if (day && b.pv > 30 && b.amp < 0.5 && b.batt < 27) return ["warn","Có nắng nhưng không sạc","Tấm pin "+nf1.format(b.pv)+"V mà dòng sạc gần 0. Xem trạng thái trên màn máy, thử tắt mở lại máy."];
-    if (b.batt >= 27.4) return ["ok","Bình gần đầy","Máy đang giữ bình ở mức đầy, dòng sạc nhỏ là bình thường."];
+    if (b.batt >= 27.4 && b.amp >= 3) return ["ok","Sắp đầy, vẫn sạc mạnh","Bình đã lên "+nf1.format(b.batt)+"V, vẫn vào "+nf1.format(b.amp)+"A. Tới mốc 27,6V máy sẽ ngừng đẩy dòng."];
+    if (b.batt >= 27.4) return ["ok","Bình gần đầy","Máy đã ngừng hoặc giảm dòng vì bình chạm mốc đầy. Dòng nhỏ lúc này là bình thường."];
     if (b.amp >= 0.5) return ["ok","Đang sạc bình thường","Đang vào bình "+nf1.format(b.amp)+"A, khoảng "+nf0.format(b.batt*b.amp)+"W."];
     if (night) return ["ok","Ban đêm, máy không sạc","Bình đang chạy tải. Sáng mai có nắng máy sẽ sạc lại."];
     return ["ok","Nắng yếu, sạc ít","Dòng sạc nhỏ do nắng yếu hoặc trời sáng sớm, chiều tối."];
@@ -263,18 +264,20 @@ html{scroll-behavior:smooth}
     return 100;
   }
   function estimateSoc(b){
-    if (b.batt >= 28.4) return {pct: 95, mode: "Đang nạp đầy"};
     if (b.amp >= 0.5){
+      // Lead-acid still taking >=3A is mid-charge: surface voltage overstates SoC, so cap it.
+      const cap = b.amp >= 3 ? 80 : 95;
       const rest = b.batt - Math.min(3, b.amp * 0.15);
-      return {pct: socFromRest(rest), mode: "Đang sạc " + nf1.format(b.amp) + "A"};
+      return {pct: Math.min(cap, socFromRest(rest)), mode: "Đang sạc " + nf1.format(b.amp) + "A"};
     }
+    if (b.batt >= 26.5) return {pct: 95, mode: "Bình chạm mốc đầy"};
     return {pct: socFromRest(b.batt), mode: "Không sạc"};
   }
   function artState(b){
     const h = localParts(Date.now()).h;
     if ((h < 6 || h >= 18) && b.amp < 0.2) return "night";
-    if (b.batt >= 27.4) return "full";
     if (b.amp >= 3) return "charging";
+    if (b.batt >= 27.4) return "full";
     if (b.amp >= 0.5) return "weak";
     return "idle";
   }
@@ -292,7 +295,7 @@ html{scroll-behavior:smooth}
     drawArt(artState(b), p);
     const kwh = BANK.ah * BANK.volts / 1000, left = kwh * p / 100, usable = Math.max(0, kwh * (p - 50) / 100);
     $("socPct").textContent = p + "%";
-    $("socSub").textContent = mode === "Đang nạp đầy" ? "Pin ước tính · đang nạp đầy" : "Pin ước tính";
+    $("socSub").textContent = mode === "Bình chạm mốc đầy" ? "Pin ước tính · bình chạm mốc đầy" : "Pin ước tính";
     $("socCap").textContent = "Còn khoảng " + nf0.format(left * 1000) + " / " + nf0.format(kwh * 1000) + " Wh. " + (p > 50 ? "Dùng tới 50% cho bền bình thì còn " + nf0.format(usable * 1000) + " Wh." : "Đã ở mức 50% trở xuống, nên tắt bớt tải.");
   }
 
