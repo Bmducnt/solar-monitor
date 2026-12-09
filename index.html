@@ -44,13 +44,15 @@ p{margin:0}
 button{font:inherit;font-size:.875rem;font-weight:600;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
 button:active{transform:translateY(1px)}
 button[disabled]{opacity:.55;cursor:default}
-.soc{display:flex;align-items:center;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:10px}
-.soc svg{flex:none;width:96px;height:48px}
-.soc .pct{font-size:1.75rem;font-weight:700;line-height:1.1}
-.soc .sub{color:var(--ink-2);font-size:.875rem}
-.soc[data-tone="bad"] .pct{color:var(--bad)}
-.soc[data-tone="warn"] .pct{color:var(--warn)}
-.soc[data-tone="ok"] .pct{color:var(--ok)}
+.vsoc{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:14px;row-gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.verdict[data-tone] .vsoc{border-top-color:rgba(127,127,127,.25)}
+.vsoc-text{min-width:0}
+.vsoc .cap{grid-column:1/-1;margin:0}
+.vsoc .pct{font-size:1.75rem;font-weight:700;line-height:1.15}
+.vsoc .sub{color:var(--ink-2);font-size:.875rem}
+.vsoc[data-tone="bad"] .pct{color:var(--bad)}
+.vsoc[data-tone="warn"] .pct{color:var(--warn)}
+.vsoc[data-tone="ok"] .pct{color:var(--ok)}
 .rows{margin:0;padding:0;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:14px}
 .rows li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
 .rows li:first-child{border-top:0}
@@ -100,9 +102,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 .alerts li[data-tone="bad"] .t .ic{color:var(--bad)}
 .alerts li[data-tone="warn"] .t .ic{color:var(--warn)}
 .checks .ic{color:var(--ok)}
-.vrow{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.vtext{min-width:0}
-#vArt{flex:none;width:132px;height:56px;overflow:visible}
+#vArt{flex:none;width:120px;height:51px;overflow:visible}
 #vArt .rays{transform-box:fill-box;transform-origin:center;animation:spin 16s linear infinite}
 #vArt .flow{stroke-dasharray:3 7;animation:flow .9s linear infinite}
 #vArt[data-state="weak"] .flow{animation-duration:2.4s}
@@ -113,7 +113,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 @keyframes glow{50%{opacity:.5}}
 @keyframes bob{50%{transform:translateY(-2px)}}
 @media (prefers-reduced-motion:reduce){#vArt *{animation:none!important}}
-@media (max-width:360px){#vArt{width:104px;height:44px}}
+@media (max-width:360px){#vArt{width:96px;height:41px}.vsoc{column-gap:10px}}
 .axis{fill:var(--ink-2);font-size:11px;font-family:inherit}
 .grid{stroke:var(--line);stroke-width:1}
 </style>
@@ -121,12 +121,15 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 <body>
 <main>
   <section class="verdict" id="verdict" data-tone="">
-    <div class="vrow">
-      <div class="vtext">
-        <div class="vhead"><span id="vIcon"></span><h1 id="vTitle">Đang đọc số liệu bộ sạc</h1></div>
-        <p class="hint" id="vHint">Chờ vài giây.</p>
+    <div class="vhead"><span id="vIcon" hidden></span><h1 id="vTitle">Đang đọc số liệu bộ sạc</h1></div>
+    <p class="hint" id="vHint">Chờ vài giây.</p>
+    <div class="vsoc" id="soc" data-tone="" hidden>
+      <svg id="vArt" viewBox="0 0 132 56" role="img" aria-label="Mức pin ước tính"></svg>
+      <div class="vsoc-text">
+        <div class="pct" id="socPct"></div>
+        <div class="sub" id="socSub"></div>
       </div>
-      <svg id="vArt" viewBox="0 0 132 56" aria-hidden="true" hidden></svg>
+      <p class="sub cap" id="socCap"></p>
     </div>
     <form class="ask" id="askForm" hidden>
       <input id="askId" inputmode="numeric" pattern="[0-9]+" placeholder="ID bộ sạc (số trên tem)" aria-label="ID bộ sạc" required>
@@ -137,14 +140,6 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 
   <div id="body" hidden>
     <h2><span data-icon="sun"></span>Bộ sạc mặt trời</h2>
-    <div class="soc" id="soc" data-tone="">
-      <svg id="socIcon" viewBox="0 0 96 48" role="img" aria-label="Mức pin ước tính"></svg>
-      <div>
-        <div class="pct" id="socPct"></div>
-        <div class="sub" id="socSub"></div>
-        <div class="sub" id="socCap"></div>
-      </div>
-    </div>
     <ul class="rows">
       <li><span class="k"><span data-icon="battery"></span>Áp bình</span><span class="v" id="rBatt"></span></li>
       <li class="scale" aria-hidden="true"><svg id="scale" viewBox="0 0 320 46" preserveAspectRatio="none"></svg></li>
@@ -200,7 +195,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     Array.from(doc.documentElement.childNodes).forEach(c => n.appendChild(document.importNode(c, true)));
     return n;
   }
-  function setIcon(host, name){ host.replaceChildren(iconEl(name)); host.dataset.icon = name; }
+  function setIcon(host, name){ host.textContent = ""; host.appendChild(iconEl(name)); host.dataset.icon = name; }
   document.querySelectorAll("[data-icon]").forEach(h => { h.replaceWith(iconEl(h.dataset.icon)); });
   let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null;
 
@@ -269,28 +264,31 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     }
     return {pct: socFromRest(b.batt), mode: "Không sạc"};
   }
+  function artState(b){
+    const h = localParts(Date.now()).h;
+    if ((h < 6 || h >= 18) && b.amp < 0.2) return "night";
+    if (b.batt >= 27.4) return "full";
+    if (b.amp >= 3) return "charging";
+    if (b.amp >= 0.5) return "weak";
+    return "idle";
+  }
   function drawSoc(b){
-    const box = $("soc"), icon = $("socIcon");
+    const box = $("soc");
+    box.hidden = false;
     if (b.batt > 9 && b.batt < 17){
-      box.dataset.tone = "bad"; icon.replaceChildren();
+      box.dataset.tone = "bad"; drawArt("idle", 10);
       $("socPct").textContent = "Không ước tính được";
       $("socSub").textContent = "Áp " + nf1.format(b.batt) + "V, máy có thể đang nhận nhầm hệ 12V.";
       $("socCap").textContent = ""; return;
     }
     const {pct, mode} = estimateSoc(b), p = Math.round(Math.max(0, Math.min(100, pct)) / 5) * 5;
-    const tone = p < 30 ? "bad" : p <= 50 ? "warn" : "ok";
-    box.dataset.tone = tone;
-    icon.replaceChildren();
-    icon.appendChild(svg("rect",{x:2,y:6,width:84,height:36,rx:7,fill:"none",stroke:"var(--ink-2)","stroke-width":3}));
-    icon.appendChild(svg("rect",{x:88,y:17,width:6,height:14,rx:2,fill:"var(--ink-2)"}));
-    const fillW = Math.max(p > 0 ? 4 : 0, 76 * p / 100);
-    icon.appendChild(svg("rect",{x:6,y:10,width:fillW,height:28,rx:4,fill:"var(--" + tone + ")"}));
+    box.dataset.tone = p < 30 ? "bad" : p <= 50 ? "warn" : "ok";
+    drawArt(artState(b), p);
     const kwh = BANK.ah * BANK.volts / 1000, left = kwh * p / 100, usable = Math.max(0, kwh * (p - 50) / 100);
-    $("socPct").textContent = "Khoảng " + p + "%";
-    $("socSub").textContent = mode + " · ước tính theo áp bình";
-    $("socCap").textContent = "Còn khoảng " + nf0.format(left * 1000) + " Wh trên " + nf0.format(kwh * 1000) + " Wh. " + (p > 50 ? "Dùng tới mức 50% cho bền bình thì còn " + nf0.format(usable * 1000) + " Wh." : "Đã ở mức 50% trở xuống, nên tắt bớt tải cho bền bình.");
+    $("socPct").textContent = p + "%";
+    $("socSub").textContent = "Pin ước tính · " + mode;
+    $("socCap").textContent = "Còn khoảng " + nf0.format(left * 1000) + " / " + nf0.format(kwh * 1000) + " Wh. " + (p > 50 ? "Dùng tới 50% cho bền bình thì còn " + nf0.format(usable * 1000) + " Wh." : "Đã ở mức 50% trở xuống, nên tắt bớt tải.");
   }
-
 
   function estimateNightLoad(){
     if (!hist) return {err: "Chưa có số liệu theo giờ."};
@@ -325,20 +323,18 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 
 
   function drawArt(state, socPct){
-    const a = $("vArt"); a.replaceChildren();
-    if (!state){ a.setAttribute("hidden",""); $("vIcon").hidden = false; return; }
-    a.removeAttribute("hidden"); $("vIcon").hidden = true; a.dataset.state = state;
+    const a = $("vArt"); a.textContent = ""; a.setAttribute("data-state", state);
     const sky = svg("g", {});
     if (state === "night"){
       sky.appendChild(svg("path",{class:"moon",d:"M30 12a14 14 0 1 0 12 22 11 11 0 1 1-12-22z",fill:"var(--volt)",opacity:".85"}));
     } else {
-      const rays = svg("g",{class:"rays",stroke:"var(--sun)","stroke-width":3,"stroke-linecap":"round",opacity: state === "weak" ? ".55" : "1"});
+      const rays = svg("g",{class: state === "idle" ? "" : "rays",stroke:"var(--sun)","stroke-width":3,"stroke-linecap":"round",opacity: state === "weak" || state === "idle" ? ".55" : "1"});
       for (let i = 0; i < 8; i++){
         const ang = i * Math.PI / 4, c = Math.cos(ang), s2 = Math.sin(ang);
         rays.appendChild(svg("line",{x1:(24+c*15).toFixed(1),y1:(28+s2*15).toFixed(1),x2:(24+c*21).toFixed(1),y2:(28+s2*21).toFixed(1)}));
       }
       sky.appendChild(rays);
-      sky.appendChild(svg("circle",{cx:24,cy:28,r:10,fill:"var(--sun)",opacity: state === "weak" ? ".6" : "1"}));
+      sky.appendChild(svg("circle",{cx:24,cy:28,r:10,fill:"var(--sun)",opacity: state === "weak" || state === "idle" ? ".6" : "1"}));
     }
     a.appendChild(sky);
     if (state === "charging" || state === "weak")
@@ -348,11 +344,12 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     a.appendChild(svg("rect",{x:90,y:14,width:36,height:28,rx:5,fill:"none",stroke:"var(--ink-2)","stroke-width":3}));
     a.appendChild(svg("rect",{x:127,y:22,width:4,height:12,rx:1.5,fill:"var(--ink-2)"}));
     const p = Math.max(8, Math.min(100, socPct == null ? 50 : socPct));
+    a.setAttribute("aria-label", "Pin khoảng " + Math.round(p) + "%");
     a.appendChild(svg("rect",{class: state === "charging" || state === "weak" ? "cell" : "",x:94,y:18,width:(28*p/100).toFixed(1),height:20,rx:2.5,fill: p < 30 ? "var(--bad)" : p <= 50 ? "var(--warn)" : "var(--ok)"}));
   }
 
   function drawScale(v){
-    const s = $("scale"); s.replaceChildren();
+    const s = $("scale"); s.textContent = "";
     const min = 18, max = 30, x = val => (Math.min(max, Math.max(min, val)) - min) / (max - min) * 320;
     s.appendChild(svg("rect",{x:0,y:8,width:320,height:10,rx:5,fill:"var(--line)"}));
     s.appendChild(svg("rect",{x:x(18),y:8,width:x(21)-x(18),height:10,rx:5,fill:"var(--bad-bg)"}));
@@ -364,7 +361,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
 
   function drawChart(el, today, yest, opt){
-    el.replaceChildren();
+    el.textContent = "";
     const W=340,H=170,L=34,R=6,T=8,B=22, pw=W-L-R, ph=H-T-B;
     const vals = today.concat(yest).filter(v => v != null);
     let lo = opt.min, hi = Math.max(opt.minMax, ...vals);
@@ -409,7 +406,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   ];
   function loadChecks(){ try { return JSON.parse(localStorage.getItem("mppt-checks") || "{}") || {}; } catch (e) { return {}; } }
   function renderChecks(){
-    const done = loadChecks(), ul = $("checks"); ul.replaceChildren();
+    const done = loadChecks(), ul = $("checks"); ul.textContent = "";
     CHECKS.forEach(([id, title, why]) => {
       const li = document.createElement("li"), lb = document.createElement("label"), cb = document.createElement("input"), sp = document.createElement("span");
       cb.type = "checkbox"; cb.checked = !!done[id];
@@ -469,7 +466,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
   const ALERT_ICON = {"Bộ sạc mất kết nối":"wifi-off","Máy có thể đang nhận nhầm hệ 12V":"battery-warning","Bình rất yếu":"battery-low","Áp sạc quá cao":"zap","Dòng sạc cao so với bình":"zap","Bộ sạc quá nóng":"thermometer","Máy báo lỗi dòng":"circle-alert","Ban đêm máy vẫn có dòng sạc":"moon","Bình tụt áp rất nhanh":"trending-down","Có nắng mà không sạc":"sun"};
   function renderAlerts(){
-    const list = computeAlerts(), ul = $("alerts"); ul.replaceChildren();
+    const list = computeAlerts(), ul = $("alerts"); ul.textContent = "";
     list.forEach(([tone, title, detail, todo]) => {
       const li = document.createElement("li"); li.dataset.tone = tone;
       const t = document.createElement("div"); t.className = "t";
@@ -520,9 +517,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       const ageMin = j.lastListenAt ? (Date.now() - j.lastListenAt) / 60e3 : Infinity;
       const [tone, title, hint] = verdict(b, ageMin, localParts(Date.now()).h);
       $("verdict").dataset.tone = tone; $("vTitle").textContent = title; $("vHint").textContent = hint;
-      setIcon($("vIcon"), title.startsWith("Bộ sạc mất") ? "wifi-off" : tone === "ok" ? "circle-check" : tone === "warn" ? "circle-alert" : "triangle-alert");
-      const artState = tone !== "ok" ? null : title === "Đang sạc bình thường" ? "charging" : title === "Bình gần đầy" ? "full" : title.startsWith("Ban đêm") ? "night" : "weak";
-      drawArt(artState, b.offline ? null : estimateSoc(b).pct);
+      setIcon($("vIcon"), title.startsWith("Bộ sạc mất") ? "wifi-off" : tone === "warn" ? "circle-alert" : "triangle-alert");
+      $("vIcon").hidden = tone === "ok";
+      if (b.offline) $("soc").hidden = true;
       if (!b.offline){
         setVal($("rBatt"), nf1.format(b.batt), "V"); setVal($("rAmp"), nf1.format(b.amp), "A");
         setVal($("rWatt"), nf0.format(Math.floor(b.batt*b.amp)), "W"); setVal($("rPv"), nf1.format(b.pv), "V");
@@ -540,9 +537,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       renderLoad();
     } catch (e) {
       $("verdict").dataset.tone = "bad";
-      setIcon($("vIcon"), "wifi-off"); drawArt(null);
+      setIcon($("vIcon"), "wifi-off"); $("vIcon").hidden = false;
       $("vTitle").textContent = "Không đọc được số liệu";
-      $("vHint").textContent = "Mạng điện thoại hoặc trang mppt.ngocvulab.com đang lỗi. Bấm Tải lại sau ít phút.";
+      $("vHint").textContent = "Mạng điện thoại hoặc trang mppt.ngocvulab.com đang lỗi. Bấm Tải lại sau ít phút. (" + String(e && e.message || e).slice(0, 80) + ")";
     } finally { btn.disabled = false; }
   }
 
