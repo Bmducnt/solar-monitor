@@ -119,7 +119,9 @@ button[disabled]{opacity:.55;cursor:default}
       <li><span class="k">Đã sạc hôm nay</span><span class="v" id="rWh"></span></li>
       <li><span class="k">Nhiệt độ máy</span><span class="v" id="rTemp"></span></li>
       <li><span class="k">Máy báo</span><span class="v" id="rStatus"></span></li>
+      <li><span class="k">Tải dùng đêm qua</span><span class="v" id="rLoad">Đang tính</span></li>
     </ul>
+    <p class="note" id="loadNote"></p>
 
 
     <h2>Công suất sạc theo giờ</h2>
@@ -240,6 +242,38 @@ button[disabled]{opacity:.55;cursor:default}
     $("socPct").textContent = "Khoảng " + p + "%";
     $("socSub").textContent = mode + " · ước tính theo áp bình";
     $("socCap").textContent = "Còn khoảng " + nf0.format(left * 1000) + " Wh trên " + nf0.format(kwh * 1000) + " Wh. " + (p > 50 ? "Dùng tới mức 50% cho bền bình thì còn " + nf0.format(usable * 1000) + " Wh." : "Đã ở mức 50% trở xuống, nên tắt bớt tải cho bền bình.");
+  }
+
+
+  function estimateNightLoad(){
+    if (!hist) return {err: "Chưa có số liệu theo giờ."};
+    const pts = [];
+    for (let h = 17; h < 24; h++) pts.push({day:"y", h, label: h});
+    for (let h = 0; h <= 9; h++) if (h < hist.curHour) pts.push({day:"t", h, label: h});
+    const W = pt => hist.w[pt.day][pt.h], V = pt => hist.v[pt.day][pt.h], A = pt => hist.a[pt.day][pt.h];
+    let si = pts.findIndex(pt => V(pt) != null && W(pt) != null && W(pt) < 5 && (pt.day === "t" || pt.h >= 18));
+    if (si < 0) return {err: "Tối qua chưa có số liệu lúc tắt nắng."};
+    let ei = -1;
+    for (let i = si + 1; i < pts.length; i++){
+      const pt = pts[i];
+      if (pt.day === "t" && pt.h >= 5 && W(pt) != null && W(pt) > 20) break;
+      if (V(pt) != null) ei = i;
+    }
+    if (ei < 0 || pts[ei].day !== "t") return {err: "Chưa đủ số liệu tới sáng nay."};
+    const span = pts.slice(si, ei + 1);
+    if (span.some(pt => V(pt) != null && V(pt) < 17)) return {err: "Đêm qua máy kẹt chế độ 12V, áp bình không phản ánh đúng mức pin."};
+    const leak = span.some(pt => A(pt) != null && A(pt) > 0.3);
+    const kwh = BANK.ah * BANK.volts / 1000;
+    const soc0 = socFromRest(V(span[0])), soc1 = socFromRest(V(span[span.length-1]));
+    const wh = Math.max(0, (soc0 - soc1) / 100 * kwh * 1000);
+    const hours = (span[span.length-1].day === "t" ? span[span.length-1].h + 24 : span[span.length-1].h) - span[0].h;
+    return {wh, avg: hours > 0 ? wh / hours : 0, from: span[0].h, to: span[span.length-1].h + 1, leak};
+  }
+  function renderLoad(){
+    const r = estimateNightLoad(), el = $("rLoad"), note = $("loadNote");
+    if (r.err){ el.textContent = "Chưa tính được"; note.textContent = r.err; return; }
+    setVal(el, "khoảng " + nf0.format(Math.round(r.wh / 10) * 10), "Wh");
+    note.textContent = "Từ " + r.from + "h tối qua tới " + (r.to % 24) + "h sáng nay, trung bình khoảng " + nf0.format(r.avg) + "W. Ước tính theo mức pin đầu tối và sáng sớm, có thể lệch 20–30%." + (r.leak ? " Đêm qua máy còn rò ngược lên tấm pin nên số này gồm cả phần rò." : "");
   }
 
   function drawScale(v){
@@ -424,6 +458,7 @@ button[disabled]{opacity:.55;cursor:default}
       lastBoard = {b, ageMin};
       if (Date.now() - lastHistAt > 10*60e3) await loadHistory().catch(() => {});
       renderAlerts();
+      renderLoad();
     } catch (e) {
       $("verdict").dataset.tone = "bad";
       $("vTitle").textContent = "Không đọc được số liệu";
