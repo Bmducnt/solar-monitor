@@ -196,7 +196,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     <ul class="checks" id="checks"></ul>
     <p class="note">Đánh dấu chỉ lưu trên điện thoại này.</p>
 
-    <p class="note">Hai bình 12V nối tiếp ghi 70Ah, nhưng số đo ngày 09/12 cho thấy bình chỉ còn chứa khoảng 32Ah (768 Wh), nên trang tính theo 32Ah. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng 0,15V mỗi ampe. Máy sạc không đo được dòng tải, nên khi áp tụt từ 0,2V mỗi giờ trở lên, trang coi là đang dùng tải và cộng bù 0,15V. Sai số khoảng 10–20%.</p>
+    <p class="note">Hai bình 12V nối tiếp ghi 70Ah. Trang tạm tính bình còn chứa khoảng 32Ah (768 Wh) theo mức tụt áp tối 09/12, con số này đang được đo lại. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng 0,15V mỗi ampe, tối đa 1,2V. Máy sạc không đo được dòng tải, nên khi áp tụt từ 0,2V mỗi giờ trở lên, trang coi là đang dùng tải và cộng bù 0,15V. Sai số khoảng 10–20%.</p>
     <p class="note">Bình 24V nghỉ (không sạc, không tải) từ 24V trở lên là ổn. Đang sạc thì áp cao hơn, tới 27,6–29V khi gần đầy. Dưới 21V là bình rất yếu.</p>
   </div>
 </main>
@@ -282,10 +282,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   // The charger measures only its own output, never the load. Read the load from the voltage trend instead:
   // falling >=0.2V/h below 25.4V means the bank is feeding a load (a small night fan drops ~0.09V/h).
   function socContext(b){
-    const ctx = {night: isNight() && b.pv < 15, falling: false, fullToday: false};
+    const ctx = {night: isNight() && b.pv < 15, falling: false, fullToday: false, absorbHours: 0};
     if (!hist) return ctx;
     const now = Date.now(), p = localParts(now);
     ctx.fullToday = hist.v.t.some((v, h) => v != null && h <= p.h && v >= 27.2);
+    ctx.absorbHours = hist.v.t.filter((v, h) => v != null && h < p.h && v >= 27.2).length;
     const prevH = p.h === 0 ? 23 : p.h - 1, prev = (p.h === 0 ? hist.v.y : hist.v.t)[prevH];
     if (prev != null && b.batt < 25.4){
       const hours = (p.mi + 30) / 60;
@@ -299,13 +300,16 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (b.amp >= 0.5 && !ctx.night){
       // After the bank was full today, the charger's current mostly feeds the loads, not the bank.
       if (ctx.fullToday && b.batt < 26.5) return {pct: socFromRest(b.batt - Math.min(1, b.amp * 0.05)), mode: "Đang sạc " + nf1.format(b.amp) + "A"};
-      // Lead-acid still taking >=3A is mid-charge: surface voltage overstates SoC, so cap it.
+      // At the absorb voltage the bank is ~85% and fills over 2–3 hours; current down to ~1.5A means full.
+      if (b.batt >= 27.2) return {pct: b.amp <= 1.5 ? 100 : Math.min(100, 85 + ctx.absorbHours * 5), mode: "absorb"};
+      // Below the absorb voltage and still taking >=3A is mid-charge: surface voltage overstates SoC, so cap it.
       const cap = b.amp >= 3 ? 80 : 95;
-      const rest = b.batt - Math.min(3, b.amp * 0.15);
+      // ~0.15V per amp at low current, but the push levels off: on 09/12 at 15A the bank sat ~1V high, not 2,3V.
+      const rest = b.batt - Math.min(1.2, b.amp * 0.15);
       const raw = socFromRest(rest);
       return {pct: Math.min(cap, raw), mode: raw > cap ? "capped" : "Đang sạc " + nf1.format(b.amp) + "A"};
     }
-    if (b.batt >= 26.5) return {pct: 95, mode: "Bình chạm mốc đầy"};
+    if (b.batt >= 26.5) return {pct: ctx.fullToday ? 100 : 95, mode: "Bình chạm mốc đầy"};
     return {pct: socFromRest(b.batt), mode: "Không sạc"};
   }
   const KWH = BANK.ah * BANK.volts / 1000;
@@ -331,7 +335,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     box.dataset.tone = tone; drawGauge(s.p, tone);
     $("socPct").classList.remove("small");
     $("socPct").textContent = s.p + "%";
-    $("socSub").textContent = s.mode === "Bình chạm mốc đầy" ? "Pin ước tính, bình chạm mốc đầy" : s.mode === "capped" ? "Đang sạc, có thể cao hơn" : s.mode === "load" ? "Đang dùng tải, % chỉ ước tính" : "Pin ước tính";
+    $("socSub").textContent = s.mode === "Bình chạm mốc đầy" ? "Pin ước tính, bình chạm mốc đầy" : s.mode === "capped" ? "Đang sạc, có thể cao hơn" : s.mode === "load" ? "Đang dùng tải, % chỉ ước tính" : s.mode === "absorb" ? "Đang nạp đầy, dòng giảm dần" : "Pin ước tính";
     $("gaugeSvg").setAttribute("aria-label", "Pin ước tính khoảng " + s.p + "%");
     $("gLeft").textContent = nf0.format(Math.round(s.left));
     $("gLeft").dataset.tone = tone;
