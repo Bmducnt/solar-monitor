@@ -188,6 +188,12 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       <div class="legend"><span><i class="sw" style="background:var(--volt)"></i>Hôm nay</span><span><i class="sw" style="background:var(--ink-2)"></i>Hôm qua</span></div>
       <svg id="voltChart" viewBox="0 0 340 170" role="img" aria-label="Áp bình trung bình từng giờ, hôm nay và hôm qua"></svg>
     </div>
+
+    <h2><span data-icon="sun"></span>Công suất tấm pin theo ngày</h2>
+    <div class="chart">
+      <svg id="dayChart" viewBox="0 0 340 170" role="img" aria-label="Điện sạc từ tấm pin mỗi ngày (kWh) và công suất lớn nhất (W), 7 ngày gần nhất"></svg>
+    </div>
+    <p class="note">Số trên cột là điện máy sạc lấy từ tấm pin từ 6h tới 18h (kWh), số dưới ngày là công suất lớn nhất trong ngày. Bình đầy thì máy tự giảm dòng, nên ngày nắng to cột có thể thấp hơn sức thật của tấm pin.</p>
     <h2 id="alertsHead"><span data-icon="triangle-alert"></span>Cảnh báo bất thường</h2>
     <ul class="alerts" id="alerts"></ul>
     <p class="empty" id="noAlerts" hidden>Không thấy gì bất thường trong số liệu từ hôm qua tới giờ.</p>
@@ -220,6 +226,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
   function setIcon(host, name){ host.textContent = ""; host.appendChild(iconEl(name)); host.dataset.icon = name; }
   document.querySelectorAll("[data-icon]").forEach(h => { h.replaceWith(iconEl(h.dataset.icon)); });
+  let days = null, lastDaysAt = 0;
   let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null;
 
   function readId(){
@@ -576,6 +583,45 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     lastHistAt = now;
   }
 
+  async function loadDays(){
+    const now = Date.now(), p = localParts(now);
+    const from = Date.UTC(p.y, p.m, p.d) - tz*3600e3 - 6*24*3600e3;
+    const r = await fetch(API + "/history/" + encodeURIComponent(deviceId) + "?from=" + new Date(from).toISOString(), {credentials:"omit"});
+    if (!r.ok) throw new Error("history " + r.status);
+    const rows = await r.json(), map = new Map();
+    (Array.isArray(rows) ? rows : []).forEach(row => {
+      const lp = localParts(Date.parse(row.hourStart));
+      if (lp.h < 6 || lp.h > 17) return;
+      const key = lp.y*400 + lp.m*32 + lp.d;
+      const d = map.get(key) || {key, label: String(lp.d).padStart(2,"0") + "/" + String(lp.m+1).padStart(2,"0"), wh:0, peak:0};
+      if (Number.isFinite(row.avgWatt)) d.wh += Math.max(0, row.avgWatt);
+      if (Number.isFinite(row.maxWatt)) d.peak = Math.max(d.peak, row.maxWatt);
+      map.set(key, d);
+    });
+    days = {list: [...map.values()].sort((a, b) => a.key - b.key), todayKey: p.y*400 + p.m*32 + p.d};
+    lastDaysAt = now;
+  }
+  function drawDays(){
+    const el = $("dayChart");
+    if (!days) return;
+    el.textContent = "";
+    const live = lastBoard && !lastBoard.b.offline ? lastBoard.b : null;
+    const list = days.list.slice(-7).map(d => d.key === days.todayKey ? {...d, today:true, wh: live ? Math.max(d.wh, live.wh) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
+    if (!list.length){ el.appendChild(svg("text",{x:170,y:85,"text-anchor":"middle",class:"axis"},"Chưa có số liệu ban ngày.")); return; }
+    const W=340,H=170,L=6,R=6,T=20,B=40, pw=W-L-R, ph=H-T-B;
+    const hi = Math.max(1000, ...list.map(d => d.wh));
+    const cw = pw / Math.max(list.length, 4), x0 = L + (pw - cw*list.length) / 2, base = T + ph;
+    const kwh = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});
+    el.appendChild(svg("line",{x1:L,x2:W-R,y1:base,y2:base,class:"grid"}));
+    list.forEach((d, i) => {
+      const bw = Math.min(34, cw*0.62), cx = x0 + cw*i + cw/2, h = Math.max(1, d.wh / hi * ph);
+      el.appendChild(svg("rect",{x:cx-bw/2,y:base-h,width:bw,height:h,rx:3,fill:"var(--sun)","fill-opacity":d.today ? .55 : 1}));
+      el.appendChild(svg("text",{x:cx,y:base-h-6,"text-anchor":"middle",class:"axis",fill:"var(--ink)"}, kwh.format(d.wh/1000)));
+      el.appendChild(svg("text",{x:cx,y:base+15,"text-anchor":"middle",class:"axis"}, d.today ? "Hôm nay" : d.label));
+      el.appendChild(svg("text",{x:cx,y:base+31,"text-anchor":"middle",class:"axis"}, nf0.format(d.peak) + "W"));
+    });
+  }
+
   async function load(){
     const btn = $("refresh"); btn.disabled = true;
     try {
@@ -605,6 +651,8 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       $("updated").textContent = "Số lúc " + (j.lastListenAt ? hhmm(j.lastListenAt) : "--:--") + " · ID " + deviceId;
       lastBoard = {b, ageMin};
       if (Date.now() - lastHistAt > 10*60e3) await loadHistory().catch(() => {});
+      if (Date.now() - lastDaysAt > 30*60e3) await loadDays().catch(() => {});
+      drawDays();
       if (!b.offline && hist){ drawSoc(b); drawStrip(b, ageMin); }
       renderAlerts();
       renderLoad();
@@ -626,7 +674,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     }
     try { localStorage.setItem("mppt-id", deviceId); } catch (e) {}
     $("askForm").hidden = true; $("refresh").hidden = false;
-    lastHistAt = 0; load(); timer = setInterval(load, 30e3);
+    lastHistAt = 0; lastDaysAt = 0; load(); timer = setInterval(load, 30e3);
   }
 
   $("askForm").addEventListener("submit", e => { e.preventDefault(); const v = $("askId").value.trim(); if (/^[0-9]{4,12}$/.test(v)) location.hash = v; });
