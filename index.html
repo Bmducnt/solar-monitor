@@ -108,6 +108,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 .days .kw i{display:block;flex:none;height:14px;border-radius:3px;background:var(--sun)}
 .days .kw b{font-weight:600;white-space:nowrap}
 .days .now i{opacity:.55}
+.seg{display:flex;gap:6px;margin:0 0 12px}
+.seg button{flex:1;min-height:40px;padding:6px 8px;color:var(--ink-2)}
+.seg button[aria-pressed="true"]{background:var(--sun);border-color:var(--sun);color:#1a1300}
+.sum{color:var(--ink-2);font-size:.875rem;margin:0 4px 12px}
+.sum b{color:var(--ink);font-weight:600}
 
 .alerts{margin:0;padding:0;list-style:none;display:grid;gap:10px}
 .alerts li{background:var(--surface);border-radius:14px;padding:14px 16px}
@@ -199,6 +204,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 
     <h2><span data-icon="sun"></span>Công suất tấm pin theo ngày</h2>
     <div class="chart">
+      <div class="seg" id="daySeg" role="group" aria-label="Khoảng ngày">
+        <button type="button" data-range="7">7 ngày</button><button type="button" data-range="30">30 ngày</button><button type="button" data-range="month">Tháng này</button>
+      </div>
+      <p class="sum" id="daySum"></p>
       <div class="days" id="dayList"></div>
     </div>
     <p class="note">Điện sạc: điện máy sạc lấy từ tấm pin từ 6h tới 18h. Cao nhất: công suất lớn nhất trong ngày. Bình đầy thì máy tự giảm dòng, nên ngày nắng to số này có thể thấp hơn sức thật của tấm pin.</p>
@@ -234,7 +243,8 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
   function setIcon(host, name){ host.textContent = ""; host.appendChild(iconEl(name)); host.dataset.icon = name; }
   document.querySelectorAll("[data-icon]").forEach(h => { h.replaceWith(iconEl(h.dataset.icon)); });
-  let days = null, lastDaysAt = 0;
+  let days = null, lastDaysAt = 0, dayReq = 0, dayRange = "7";
+  try { const r = localStorage.getItem("mppt-days"); if (r === "7" || r === "30" || r === "month") dayRange = r; } catch (e) {}
   let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null;
 
   function readId(){
@@ -592,13 +602,16 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
 
   async function loadDays(){
-    const now = Date.now(), p = localParts(now);
-    const from = Date.UTC(p.y, p.m, p.d) - tz*3600e3 - 6*24*3600e3;
+    const req = ++dayReq, range = dayRange, now = Date.now(), p = localParts(now);
+    const midnight = Date.UTC(p.y, p.m, p.d) - tz*3600e3;
+    const from = range === "month" ? Date.UTC(p.y, p.m, 1) - tz*3600e3 : midnight - (Number(range) - 1)*24*3600e3;
     const r = await fetch(API + "/history/" + encodeURIComponent(deviceId) + "?from=" + new Date(from).toISOString(), {credentials:"omit"});
     if (!r.ok) throw new Error("history " + r.status);
     const rows = await r.json(), map = new Map();
     (Array.isArray(rows) ? rows : []).forEach(row => {
-      const lp = localParts(Date.parse(row.hourStart));
+      const ms = Date.parse(row.hourStart);
+      if (!(ms >= from)) return;
+      const lp = localParts(ms);
       if (lp.h < 6 || lp.h > 17) return;
       const key = lp.y*400 + lp.m*32 + lp.d;
       const d = map.get(key) || {key, label: String(lp.d).padStart(2,"0") + "/" + String(lp.m+1).padStart(2,"0"), wh:0, peak:0};
@@ -606,20 +619,32 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       if (Number.isFinite(row.maxWatt)) d.peak = Math.max(d.peak, row.maxWatt);
       map.set(key, d);
     });
-    days = {list: [...map.values()].sort((a, b) => a.key - b.key), todayKey: p.y*400 + p.m*32 + p.d};
+    if (req !== dayReq) return;
+    days = {range, list: [...map.values()].sort((a, b) => b.key - a.key), todayKey: p.y*400 + p.m*32 + p.d};
     lastDaysAt = now;
   }
+  function drawSeg(){
+    document.querySelectorAll("#daySeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.range === dayRange)));
+  }
   function drawDays(){
-    const el = $("dayList");
-    if (!days) return;
+    drawSeg();
+    const el = $("dayList"), sum = $("daySum");
+    if (!days || days.range !== dayRange){ el.textContent = ""; sum.textContent = "Đang đọc số liệu."; return; }
     el.textContent = "";
     const live = lastBoard && !lastBoard.b.offline ? lastBoard.b : null;
-    const list = days.list.slice(-7).map(d => d.key === days.todayKey ? {...d, today:true, wh: live ? Math.max(d.wh, live.wh) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
+    const list = days.list.map(d => d.key === days.todayKey ? {...d, today:true, wh: live ? Math.max(d.wh, live.wh) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
+    const kwh = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});
+    if (!list.length){ sum.textContent = "Chưa có số liệu ban ngày trong khoảng này."; return; }
+    const total = list.reduce((t, d) => t + d.wh, 0), full = list.filter(d => !d.today);
+    const best = list.reduce((m, d) => d.peak > m.peak ? d : m, list[0]);
+    sum.textContent = "";
+    const b = t => { const n = document.createElement("b"); n.textContent = t; return n; };
+    sum.append("Có số liệu " + list.length + " ngày. Tổng ", b(kwh.format(total/1000) + " kWh"));
+    if (full.length) sum.append(", trung bình ", b(kwh.format(full.reduce((t, d) => t + d.wh, 0) / full.length / 1000) + " kWh"), " mỗi ngày (không tính hôm nay)");
+    sum.append(". Cao nhất ", b(nf0.format(best.peak) + " W"), " ngày " + (best.today ? "hôm nay" : best.label) + ".");
     const cell = (cls, text) => { const n = document.createElement("div"); n.className = cls; if (text != null) n.textContent = text; el.appendChild(n); return n; };
     cell("hd", "Ngày"); cell("hd", "Điện sạc"); cell("hd r", "Cao nhất");
-    if (!list.length){ cell("hd", "Chưa có số liệu ban ngày.").style.gridColumn = "1 / -1"; return; }
     const hi = Math.max(1000, ...list.map(d => d.wh));
-    const kwh = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});
     list.forEach(d => {
       cell("dt", d.today ? "Hôm nay" : d.label);
       const k = cell("kw" + (d.today ? " now" : ""));
@@ -691,6 +716,14 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     location.replace(location.pathname + "?v=" + Date.now() + location.hash);
   });
   window.addEventListener("hashchange", start);
+  $("daySeg").addEventListener("click", e => {
+    const btn = e.target.closest("button[data-range]");
+    if (!btn || btn.dataset.range === dayRange) return;
+    dayRange = btn.dataset.range;
+    try { localStorage.setItem("mppt-days", dayRange); } catch (err) {}
+    drawDays();
+    if (deviceId) loadDays().then(drawDays).catch(() => { $("daySum").textContent = "Không đọc được số liệu, bấm Tải lại."; });
+  });
   renderChecks();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && deviceId) load(); });
   start();
