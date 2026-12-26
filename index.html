@@ -31,7 +31,7 @@ p{margin:0}
 h2 .ic{color:var(--sun);width:20px;height:20px}
 
 .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 -12px;padding:12px 16px;background:var(--top);color:var(--ink-2);font-size:.875rem}
-button{font:inherit;font-size:.875rem;font-weight:600;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer}
+button{font:inherit;font-size:.875rem;font-weight:600;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:999px;padding:6px 14px;cursor:pointer;white-space:nowrap}
 button:active{transform:translateY(1px)}
 button[disabled]{opacity:.55;cursor:default}
 button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
@@ -82,6 +82,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 .grid4 b[data-tone="warn"]{color:var(--warn)}
 .grid4 b[data-tone="bad"]{color:var(--bad)}
 .grid4 b[data-tone="info"]{color:var(--volt)}
+.grid4 b[data-tone="none"],.power .row b[data-tone="none"]{color:var(--ink-2)}
 .grid4 span{font-size:.8125rem;line-height:1.3;color:var(--ink-2)}
 
 .power{margin-top:10px;padding:14px 16px;border-radius:14px;background:var(--surface)}
@@ -174,7 +175,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       <div><b id="gPv"></b><span>Áp tấm pin (V)</span></div>
       <div><b id="gTemp"></b><span>Nhiệt độ máy (°C)</span></div>
       <div><b id="gWh"></b><span>Hôm nay đã sạc (Wh)</span></div>
-      <div><b id="gLoad">…</b><span>Tải đêm qua (Wh)</span></div>
+      <div><b id="gLoad" data-tone="none">…</b><span>Tải đêm qua (Wh)</span></div>
     </div>
     <div class="grid4">
       <div><b data-tone="info" id="gCap"></b><span>Dung lượng ước tính (Wh)</span></div>
@@ -201,6 +202,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       <div class="legend"><span><i class="sw" style="background:var(--volt)"></i>Hôm nay</span><span><i class="sw" style="background:var(--ink-2)"></i>Hôm qua</span></div>
       <svg id="voltChart" viewBox="0 0 340 170" role="img" aria-label="Áp bình trung bình từng giờ, hôm nay và hôm qua"></svg>
     </div>
+    <p class="note" id="voltNote" hidden></p>
 
     <h2><span data-icon="sun"></span>Công suất tấm pin theo ngày</h2>
     <div class="chart">
@@ -219,14 +221,33 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     <ul class="checks" id="checks"></ul>
     <p class="note">Đánh dấu chỉ lưu trên điện thoại này.</p>
 
-    <p class="note">Hai bình 12V nối tiếp ghi 70Ah. Trang tạm tính bình còn chứa khoảng 32Ah (768 Wh) theo mức tụt áp tối 09/12, con số này đang được đo lại. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng 0,15V mỗi ampe, tối đa 1,2V. Máy sạc không đo được dòng tải, nên khi áp tụt từ 0,2V mỗi giờ trở lên, trang coi là đang dùng tải và cộng bù 0,15V. Sai số khoảng 10–20%.</p>
-    <p class="note">Bình 24V nghỉ (không sạc, không tải) từ 24V trở lên là ổn. Đang sạc thì áp cao hơn, tới 27,6–29V khi gần đầy. Dưới 21V là bình rất yếu.</p>
+    <p class="note" id="socNote"></p>
+    <p class="note" id="restNote"></p>
   </div>
 </main>
 <script>
 (() => {
   const API = "https://mppt.ngocvulab.com";
   const STATUS = {1:"Đang sạc",2:"Pin đầy (cao)",3:"Pin yếu",4:"Đã đầy",5:"Quá nhiệt",6:"Tắt tấm pin",7:"Điện áp thấp",8:"Quá dòng",9:"Lỗi dòng"};
+  // Battery systems. The charger picks 12V or 24V by itself; the page reads which one from the battery voltage.
+  // Voltages named low/high are for the whole system; sag and push are per 12V battery.
+  const SYSTEMS = {
+    12: {volts:12, ah:23, low:11.8, high:15.0, sag:0.1, push:0.1, bulkAmp:2, tailAmp:1, maxAmp:5, limit:"3A",
+      name:"Bình 12V 23Ah (Kazuki 6-DZF-23)", nearFull:"13,8–14,8V", lvd:"Ngắt ở 11,8V, đóng lại ở 12,8V",
+      lowTodo:"Tắt đèn quạt tới khi có nắng. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng.",
+      dropTodo:"Tắt bớt tải ban đêm. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng."},
+    24: {volts:24, ah:32, low:21, high:29.6, sag:0.075, push:0.075, bulkAmp:3, tailAmp:1.5, maxAmp:15, limit:"12–14A",
+      name:"Dàn bình 24V, tính theo 32Ah", nearFull:"27,6–29V", lvd:"Ngắt ở 23,6V, đóng lại ở 25,6V",
+      lowTodo:"Tắt đèn quạt tới khi có nắng. Đo từng bình, bình nào dưới 10,5V là đã hỏng.",
+      dropTodo:"Đo riêng từng bình. Một bình gần 0V là bình đó đã chết, phải tháo ra. Tắt bớt tải ban đêm."}
+  };
+  const SPLIT_V = 18;
+  // The bank was swapped from 24V to 12V on 26/12/2026 at 15h (GMT+7). Older rows are 24V even when the dying bank read low.
+  const SWAPPED_AT = Date.UTC(2026, 11, 26, 8);
+  // Per 12V battery, shared by both systems.
+  const FULL_V = 13.6, NEAR_FULL_V = 13.7, HOLD_V = 13.5, FLOAT_V = 13.25, RESTED_V = 12.7;
+  const PUSH_MAX = 0.6, FALL_PER_HOUR = 0.1, DROP_PER_HOUR = 1.25;
+  const LOST_MIN = 15;
   const $ = id => document.getElementById(id);
   const nf1 = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1});
   const nf0 = new Intl.NumberFormat("vi-VN",{maximumFractionDigits:0});
@@ -264,7 +285,27 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     return {y:d.getUTCFullYear(), m:d.getUTCMonth(), d:d.getUTCDate(), h:d.getUTCHours(), mi:d.getUTCMinutes(), s:d.getUTCSeconds()};
   }
   const pad = n => String(n).padStart(2,"0");
-  const hhmm = ms => { const p = localParts(ms); return pad(p.h)+":"+pad(p.mi); };
+  const stamp = ms => { const p = localParts(ms); return pad(p.h)+":"+pad(p.mi)+" "+pad(p.d)+"/"+pad(p.m+1); };
+
+  let sys = SYSTEMS[12];
+  const sysOf = v => SYSTEMS[v < SPLIT_V ? 12 : 24];
+  // null for an hour whose average mixes both systems.
+  const sysAt = (ms, v) => ms < SWAPPED_AT ? SYSTEMS[24] : v > 15.5 && v < 19 ? null : sysOf(v);
+  const perBatt = (v, of = sys) => v * 12 / of.volts;
+  const capWh = of => of.ah * of.volts;
+  const nfv = new Intl.NumberFormat("vi-VN",{maximumFractionDigits:2});
+  function useSystem(next){
+    if (next === sys) return;
+    sys = next; lastHistAt = 0;
+    renderSystem();
+  }
+  function renderSystem(){
+    const n = sys.volts / 12;
+    $("gCap").textContent = nf0.format(capWh(sys));
+    $("socNote").textContent = sys.name + ", chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(sys.push*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Máy sạc không đo được dòng tải, nên khi áp tụt từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trở lên, trang coi là đang dùng tải và cộng bù " + nfv.format(sys.sag*n) + "V. Sai số khoảng 10–20%.";
+    $("restNote").textContent = "Lúc nghỉ (không sạc, không tải), bình từ " + sys.volts + "V trở lên là ổn. Đang sạc thì áp cao hơn, tới " + sys.nearFull + " khi gần đầy. Dưới " + nfv.format(sys.low) + "V là áp thấp, cần tắt bớt tải.";
+    renderChecks();
+  }
 
   function parseBoard(j){
     const parts = String(j.get || "").split(">");
@@ -276,26 +317,24 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     };
   }
 
-  function verdict(b, ageMin, hour){
-    if (b.offline || ageMin > 15) return ["bad","Bộ sạc mất kết nối", ageMin > 15 && isFinite(ageMin) ? "Lần cuối gửi số lúc "+hhmm(Date.now()-ageMin*60e3)+". Xem Wi-Fi ở nhà hoặc máy đã tắt vì bình cạn." : "Máy không gửi số liệu. Xem Wi-Fi ở nhà hoặc máy đã tắt vì bình cạn."];
+  function verdict(b, lastAt, hour){
+    if (b.offline) return ["bad","Bộ sạc mất kết nối", (lastAt ? "Lần cuối gửi số lúc "+stamp(lastAt)+"." : "Máy không gửi số liệu.")+" Xem Wi-Fi ở nhà hoặc máy đã tắt vì bình cạn."];
+    const u = perBatt(b.batt);
     const night = hour < 6 || hour >= 18, day = hour >= 8 && hour < 16;
-    if (b.batt > 9 && b.batt < 17) return ["bad","Máy có thể đang nhận nhầm hệ 12V","Bình chỉ "+nf1.format(b.batt)+"V. Đo từng bình; nếu bình còn tốt thì mồi nguồn 24V cho máy nhận lại hệ 24V."];
-    if (b.batt < 21) return ["bad","Bình rất yếu","Áp bình "+nf1.format(b.batt)+"V, dưới 21V. Tắt bớt đèn quạt để bình kịp sạc."];
+    if (b.batt < sys.low) return ["bad","Áp bình thấp","Áp bình "+nf1.format(b.batt)+"V, dưới "+nf1.format(sys.low)+"V. Tắt bớt đèn quạt để bình kịp sạc."];
+    if (b.batt > sys.high) return ["bad","Áp sạc quá cao","Áp bình "+nf1.format(b.batt)+"V, vượt mức "+nf1.format(sys.high)+"V. Bình nóng hoặc sôi thì gạt cầu dao tấm pin OFF."];
     if ((hour >= 19 || hour < 5) && b.pv > 15) return ["warn","Ban đêm cầu dao tấm pin còn bật","Tấm pin vẫn báo "+nf1.format(b.pv)+"V lúc không có nắng. Gạt cầu dao tấm pin xuống OFF tới sáng."];
-    if (day && b.pv > 30 && b.amp < 0.5 && b.batt < 27) return ["warn","Có nắng nhưng không sạc","Tấm pin "+nf1.format(b.pv)+"V mà dòng sạc gần 0. Xem trạng thái trên màn máy, thử tắt mở lại máy."];
-    if (b.batt >= 27.4 && b.amp >= 3) return ["ok","Bình gần đầy","Áp bình "+nf1.format(b.batt)+"V, dòng còn "+nf1.format(b.amp)+"A. Dòng giảm dần khi bình đầy lên hoặc khi nắng yếu đi. Có nắng mà dòng chỉ còn khoảng 1–2A là bình đầy."];
-    if (b.batt >= 27.4) return ["ok","Bình gần đầy","Máy đã ngừng hoặc giảm dòng vì bình chạm mốc đầy. Dòng nhỏ lúc này là bình thường."];
-    if (b.amp >= 0.5 && !night) return ["ok","Đang sạc bình thường","Đang vào bình "+nf1.format(b.amp)+"A, khoảng "+nf0.format(b.batt*b.amp)+"W."];
+    if (day && b.pv > 30 && b.amp < 0.5 && u < HOLD_V) return ["warn","Có nắng nhưng không sạc","Tấm pin "+nf1.format(b.pv)+"V mà dòng sạc gần 0. Xem trạng thái trên màn máy, thử tắt mở lại máy."];
+    if (u >= NEAR_FULL_V && b.amp >= sys.bulkAmp) return ["ok","Bình gần đầy","Áp bình "+nf1.format(b.batt)+"V, dòng còn "+nf1.format(b.amp)+"A. Dòng giảm dần khi bình đầy lên hoặc khi nắng yếu đi. Có nắng mà dòng xuống dưới "+nfv.format(sys.tailAmp)+"A là bình đầy."];
+    if (u >= NEAR_FULL_V) return ["ok","Bình gần đầy","Máy đã ngừng hoặc giảm dòng vì bình chạm mốc đầy. Dòng nhỏ lúc này là bình thường."];
+    if (b.amp >= 0.5 && !night) return ["ok","Đang sạc bình thường","Đang vào bình "+nf1.format(b.amp)+"A, khoảng "+nf0.format(Math.floor(b.batt*b.amp))+"W."];
     if (night) return ["ok","Ban đêm, máy không sạc","Bình đang chạy tải. Sáng mai có nắng máy sẽ sạc lại."];
     return ["ok","Nắng yếu, sạc ít","Dòng sạc nhỏ do nắng yếu hoặc trời sáng sớm, chiều tối."];
   }
 
 
-  // 70Ah on the label, but on 09/12 a 131W load pulled the bank down ~0.5V/h (~17% per hour), so it holds ~32Ah now.
-  const BANK = {ah: 32, volts: 24};
-  // Voltage the bank loses while a load runs: on 09/12 it rose only ~0.1V when the evening load was switched off.
-  const LOAD_SAG = 0.15;
-  const REST = [[21.0,0],[22.62,10],[23.16,20],[23.5,30],[23.8,40],[24.12,50],[24.4,60],[24.64,70],[24.84,80],[25.0,90],[25.4,100]];
+  // Resting voltage of one 12V lead-acid battery -> state of charge.
+  const REST = [[10.5,0],[11.31,10],[11.58,20],[11.75,30],[11.9,40],[12.06,50],[12.2,60],[12.32,70],[12.42,80],[12.5,90],[12.7,100]];
   function socFromRest(v){
     if (v <= REST[0][0]) return 0;
     for (let i = 1; i < REST.length; i++){
@@ -305,43 +344,43 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     return 100;
   }
   // The charger measures only its own output, never the load. Read the load from the voltage trend instead:
-  // falling >=0.2V/h below 25.4V means the bank is feeding a load (a small night fan drops ~0.09V/h).
+  // a fall of FALL_PER_HOUR while under RESTED_V means the battery is feeding a load.
+  // One day's hourly voltages per 12V battery, only for hours on the system in use now.
+  const hoursNow = day => hist.v[day].map((v, h) => v != null && hist.s[day][h] === sys ? perBatt(v) : null);
   function socContext(b){
     const ctx = {night: isNight() && b.pv < 15, falling: false, fullToday: false, absorbHours: 0};
     if (!hist) return ctx;
-    const now = Date.now(), p = localParts(now);
-    ctx.fullToday = hist.v.t.some((v, h) => v != null && h <= p.h && v >= 27.2);
-    ctx.absorbHours = hist.v.t.filter((v, h) => v != null && h < p.h && v >= 27.2).length;
-    const prevH = p.h === 0 ? 23 : p.h - 1, prev = (p.h === 0 ? hist.v.y : hist.v.t)[prevH];
-    if (prev != null && b.batt < 25.4){
+    const p = localParts(Date.now()), today = hoursNow("t");
+    ctx.fullToday = today.some((v, h) => v != null && h <= p.h && v >= FULL_V);
+    ctx.absorbHours = today.filter((v, h) => v != null && h < p.h && v >= FULL_V).length;
+    const prevH = p.h === 0 ? 23 : p.h - 1, prev = (p.h === 0 ? hoursNow("y") : today)[prevH], u = perBatt(b.batt);
+    if (prev != null && u < RESTED_V){
       const hours = (p.mi + 30) / 60;
-      ctx.falling = (prev - b.batt) / hours >= 0.2;
+      ctx.falling = (prev - u) / hours >= FALL_PER_HOUR;
     }
     return ctx;
   }
   function estimateSoc(b){
-    const ctx = socContext(b);
-    if (ctx.falling) return {pct: socFromRest(b.batt + LOAD_SAG), mode: "load"};
+    const ctx = socContext(b), u = perBatt(b.batt);
+    if (ctx.falling) return {pct: socFromRest(u + sys.sag), mode: "load"};
     if (b.amp >= 0.5 && !ctx.night){
       // After the bank was full today, the charger's current mostly feeds the loads, not the bank.
-      if (ctx.fullToday && b.batt < 26.5) return {pct: socFromRest(b.batt - Math.min(1, b.amp * 0.05)), mode: "Đang sạc " + nf1.format(b.amp) + "A"};
-      // At the absorb voltage the bank is ~85% and fills over 2–3 hours; current down to ~1.5A means full.
-      if (b.batt >= 27.2) return {pct: b.amp <= 1.5 ? 100 : Math.min(100, 85 + ctx.absorbHours * 5), mode: "absorb"};
-      // Below the absorb voltage and still taking >=3A is mid-charge: surface voltage overstates SoC, so cap it.
-      const cap = b.amp >= 3 ? 80 : 95;
-      // ~0.15V per amp at low current, but the push levels off: on 09/12 at 15A the bank sat ~1V high, not 2,3V.
-      const rest = b.batt - Math.min(1.2, b.amp * 0.15);
+      if (ctx.fullToday && u < FLOAT_V) return {pct: socFromRest(u - Math.min(PUSH_MAX, b.amp * sys.push / 3)), mode: "Đang sạc " + nf1.format(b.amp) + "A"};
+      // At the absorb voltage the bank is ~85% and fills over 2–3 hours; current down to tailAmp means full.
+      if (u >= FULL_V) return {pct: b.amp <= sys.tailAmp ? 100 : Math.min(100, 85 + ctx.absorbHours * 5), mode: "absorb"};
+      // Below the absorb voltage and still taking bulkAmp or more is mid-charge: surface voltage overstates SoC, so cap it.
+      const cap = b.amp >= sys.bulkAmp ? 80 : 95;
+      // The push grows with current, then levels off: on 09/12 at 15A the 24V bank sat ~1V high, not 2.3V.
+      const rest = u - Math.min(PUSH_MAX, b.amp * sys.push);
       const raw = socFromRest(rest);
       return {pct: Math.min(cap, raw), mode: raw > cap ? "capped" : "Đang sạc " + nf1.format(b.amp) + "A"};
     }
-    if (b.batt >= 26.5) return {pct: ctx.fullToday ? 100 : 95, mode: "Bình chạm mốc đầy"};
-    return {pct: socFromRest(b.batt), mode: "Không sạc"};
+    if (u >= FLOAT_V) return {pct: ctx.fullToday ? 100 : 95, mode: "Bình chạm mốc đầy"};
+    return {pct: socFromRest(u), mode: "Không sạc"};
   }
-  const KWH = BANK.ah * BANK.volts / 1000;
   function socNumbers(b){
-    if (b.batt > 9 && b.batt < 17) return null;
     const {pct, mode} = estimateSoc(b), p = Math.round(Math.max(0, Math.min(100, pct)) / 5) * 5;
-    return {p, mode, left: KWH * p / 100 * 1000, usable: Math.max(0, KWH * (p - 50) / 100) * 1000};
+    return {p, mode, left: capWh(sys) * p / 100, usable: Math.max(0, capWh(sys) * (p - 50) / 100)};
   }
   function drawSoc(b){
     const box = $("gauge"), s = socNumbers(b);
@@ -350,24 +389,17 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     setPill($("pAmp"), nf1.format(b.amp) + "A");
     const charging = b.amp >= 0.5 && !(isNight() && b.amp < 3);
     if (charging) box.dataset.charging = ""; else delete box.dataset.charging;
-    if (!s){
-      box.dataset.tone = "bad"; drawGauge(0, "bad");
-      $("socPct").textContent = "Không ước tính được"; $("socPct").classList.add("small");
-      $("socSub").textContent = "Máy có thể đang nhận nhầm hệ 12V";
-      $("gLeft").textContent = "--"; $("gUse").textContent = "--"; return;
-    }
-    const tone = s.p < 30 ? "bad" : s.p <= 50 ? "warn" : "ok";
+    const tone = b.batt < sys.low || s.p < 30 ? "bad" : s.p <= 50 ? "warn" : "ok";
     box.dataset.tone = tone; drawGauge(s.p, tone);
     $("socPct").classList.remove("small");
     $("socPct").textContent = s.p + "%";
-    $("socSub").textContent = s.mode === "Bình chạm mốc đầy" ? "Pin ước tính, bình chạm mốc đầy" : s.mode === "capped" ? "Đang sạc, có thể cao hơn" : s.mode === "load" ? "Đang dùng tải, % chỉ ước tính" : s.mode === "absorb" ? "Đang nạp đầy, dòng giảm dần" : "Pin ước tính";
+    $("socSub").textContent = s.mode === "Bình chạm mốc đầy" ? "Bình chạm mốc đầy" : s.mode === "capped" ? "Đang sạc, ước tính" : s.mode === "load" ? "Đang dùng tải" : s.mode === "absorb" ? "Đang nạp đầy" : "Pin ước tính";
     $("gaugeSvg").setAttribute("aria-label", "Pin ước tính khoảng " + s.p + "%");
     $("gLeft").textContent = nf0.format(Math.round(s.left));
     $("gLeft").dataset.tone = tone;
     $("gUse").textContent = nf0.format(Math.round(s.usable));
     $("gUse").dataset.tone = s.usable > 0 ? "ok" : "bad";
   }
-  $("gCap").textContent = nf0.format(Math.round(KWH * 1000));
   function setPill(el, t){ el.textContent = t; }
   function isNight(){ const h = localParts(Date.now()).h; return h < 6 || h >= 18; }
 
@@ -399,18 +431,18 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     const [ex,ey] = pt(end, GC.r);
     g.appendChild(svg("circle", {class:"end", cx:ex.toFixed(1), cy:ey.toFixed(1), r:5, fill:"#fff", opacity:".9"}));
   }
-  function drawStrip(b, ageMin){
+  function drawStrip(b){
     const set = (id, text, tone) => { const el = $(id); el.textContent = text; el.dataset.tone = tone; };
     $("strip").hidden = false;
-    const night = isNight(), linkOk = !b.offline && ageMin <= 15;
+    const night = isNight(), linkOk = !b.offline;
     set("sLink", linkOk ? "Tốt" : "Mất", linkOk ? "ok" : "bad");
     if (b.offline){ set("sSun", "--", ""); set("sCharge", "--", ""); set("sBatt", "--", ""); return; }
     set("sSun", night ? "Tối" : b.pv > 28 ? "Có" : "Yếu", night ? "" : b.pv > 28 ? "ok" : "warn");
     if (b.amp >= 0.5 && !(night && b.pv < 15)) set("sCharge", "Bật", "ok");
-    else set("sCharge", "Tắt", !night && b.pv > 30 && b.batt < 27 ? "bad" : "");
+    else set("sCharge", "Tắt", !night && b.pv > 30 && perBatt(b.batt) < HOLD_V ? "bad" : "");
     const s = socNumbers(b);
-    if (!s) set("sBatt", "Lỗi", "bad");
-    else if (b.batt < 21 || s.p < 30) set("sBatt", "Yếu", "bad");
+    if (b.batt > sys.high) set("sBatt", "Cao", "bad");
+    else if (b.batt < sys.low || s.p < 30) set("sBatt", "Yếu", "bad");
     else if (s.p <= 50) set("sBatt", "Vừa", "warn");
     else set("sBatt", "Tốt", "ok");
   }
@@ -432,16 +464,17 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     }
     if (ei < 0 || pts[ei].day !== "t") return {err: "Chưa đủ số liệu tới sáng nay."};
     const span = pts.slice(si, ei + 1);
-    if (span.some(pt => V(pt) != null && V(pt) < 17)) return {err: "Đêm qua máy kẹt chế độ 12V, áp bình không phản ánh đúng mức pin."};
-    const kwh = KWH;
-    const soc0 = socFromRest(V(span[0])), soc1 = socFromRest(V(span[span.length-1]));
-    const wh = Math.max(0, (soc0 - soc1) / 100 * kwh * 1000);
+    const seen = span.filter(pt => V(pt) != null), of = hist.s[span[0].day][span[0].h];
+    // One system all night and every hour above a flat battery, otherwise the voltage says nothing about the load.
+    if (!of || seen.some(pt => hist.s[pt.day][pt.h] !== of || perBatt(V(pt), of) < 9)) return {err: "Áp bình đêm qua bất thường nên không tính được."};
+    const soc0 = socFromRest(perBatt(V(span[0]), of)), soc1 = socFromRest(perBatt(V(span[span.length-1]), of));
+    const wh = Math.max(0, (soc0 - soc1) / 100 * capWh(of));
     const hours = (span[span.length-1].day === "t" ? span[span.length-1].h + 24 : span[span.length-1].h) - span[0].h;
     return {wh, avg: hours > 0 ? wh / hours : 0, from: span[0].h, to: span[span.length-1].h + 1};
   }
   function renderLoad(){
     const r = estimateNightLoad(), el = $("gLoad"), note = $("loadNote");
-    if (r.err){ el.textContent = "--"; note.textContent = "Tải đêm qua: " + r.err.charAt(0).toLowerCase() + r.err.slice(1); return; }
+    if (r.err){ el.textContent = "--"; el.dataset.tone = "none"; note.textContent = "Tải đêm qua: " + r.err.charAt(0).toLowerCase() + r.err.slice(1); return; }
     el.textContent = "~" + nf0.format(Math.round(r.wh / 10) * 10); el.dataset.tone = "info";
     note.textContent = "Tải đêm qua tính từ " + r.from + "h tối qua tới " + (r.to % 24) + "h sáng nay, trung bình khoảng " + nf0.format(r.avg) + "W. Ước tính theo mức pin đầu tối và sáng sớm, có thể lệch 20–30%.";
   }
@@ -454,11 +487,12 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     let lo = opt.min, hi = Math.max(opt.minMax, ...vals);
     const step = typeof opt.step === "function" ? opt.step(hi) : opt.step;
     hi = Math.ceil(hi / step) * step;
-    if (opt.autoLo && vals.length){ lo = Math.max(0, Math.floor(Math.min(...vals) - 1)); while ((hi - lo) % 4) lo--; }
+    if (opt.autoLo && vals.length){ lo = Math.max(0, Math.floor(Math.min(...vals) - 1)); if (hi - lo > 6) while ((hi - lo) % 4) lo--; }
     if (hi <= lo) hi = lo + step;
     const y = v => T + ph - (v - lo) / (hi - lo) * ph, cw = pw / 24;
-    for (let i = 0; i <= 4; i++){
-      const v = lo + (hi - lo) * i / 4, yy = y(v);
+    const ticks = opt.autoLo && hi - lo <= 6 ? hi - lo : 4;
+    for (let i = 0; i <= ticks; i++){
+      const v = lo + (hi - lo) * i / ticks, yy = y(v);
       el.appendChild(svg("line",{x1:L,x2:W-R,y1:yy,y2:yy,class:"grid"}));
       el.appendChild(svg("text",{x:L-6,y:yy+4,"text-anchor":"end",class:"axis"}, nf0.format(v)));
     }
@@ -481,20 +515,20 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
 
 
-  const CHECKS = [
-    ["gas","Dời bình gas ra xa dàn bình","Lúc sạc gần đầy, ắc quy chì xì khí hydro."],
-    ["limit","Hạ LIMIT A trên bộ sạc xuống 12–14A","Hai bình khoảng 70Ah, sạc 25A làm bình nóng và nhanh hỏng."],
+  const checkList = () => [
+    ["gas","Dời bình gas ra xa ắc quy","Lúc sạc gần đầy, ắc quy chì xì khí hydro."],
+    ["limit","Đặt LIMIT A trên bộ sạc ở " + sys.limit,"Sạc mạnh hơn làm bình nóng và nhanh hỏng."],
     ["fuse50","Lắp cầu chì 50A trên dây dương từ bình lên bộ sạc","Chập dây thì cầu chì ngắt trước khi dây cháy."],
     ["fuse15","Lắp cầu chì 15A trên dây ra đèn quạt",""],
     ["wire","Thay dây bình bằng dây 10mm² liền một đoạn, bắt đầu cos","Bỏ các chỗ nối xoắn quấn băng dính."],
-    ["lvd","Lắp bộ ngắt khi bình yếu (LVD) cho đèn quạt","Ngắt ở 23,6V, đóng lại ở 25,6V, để bình không tụt sâu ban đêm."],
+    ["lvd","Lắp bộ ngắt khi bình yếu (LVD) cho đèn quạt",sys.lvd + ", để bình không tụt sâu ban đêm."],
     ["dc","Kiểm tra cầu dao tấm pin là loại DC","Cầu dao AC có thể không dập được hồ quang điện một chiều."],
-    ["night","Tối gạt cầu dao tấm pin OFF, sáng gạt ON","Cầu dao bật thì tấm pin bị giữ khoảng 26V suốt đêm."]
+    ["night","Tối gạt cầu dao tấm pin OFF, sáng gạt ON","Cầu dao bật thì bình giữ áp trên tấm pin suốt đêm."]
   ];
   function loadChecks(){ try { return JSON.parse(localStorage.getItem("mppt-checks") || "{}") || {}; } catch (e) { return {}; } }
   function renderChecks(){
     const done = loadChecks(), ul = $("checks"); ul.textContent = "";
-    CHECKS.forEach(([id, title, why]) => {
+    checkList().forEach(([id, title, why]) => {
       const li = document.createElement("li"), lb = document.createElement("label"), cb = document.createElement("input"), sp = document.createElement("span");
       cb.type = "checkbox"; cb.checked = !!done[id];
       cb.addEventListener("change", () => { const d = loadChecks(); d[id] = cb.checked; try { localStorage.setItem("mppt-checks", JSON.stringify(d)); } catch (e) {} });
@@ -508,18 +542,16 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   function computeAlerts(){
     const out = [];
     if (!lastBoard) return out;
-    const {b, ageMin} = lastBoard;
-    if (b.offline || ageMin > 15)
-      out.push(["bad","Bộ sạc mất kết nối", isFinite(ageMin) ? "Lần cuối gửi số lúc "+hhmm(Date.now()-ageMin*60e3)+"." : "Máy không gửi số liệu.", "Xem Wi-Fi ở nhà còn không, màn bộ sạc còn sáng không. Màn tắt là bình đã cạn dưới 21V."]);
+    const {b, lastAt} = lastBoard;
+    if (b.offline)
+      out.push(["bad","Bộ sạc mất kết nối", lastAt ? "Lần cuối gửi số lúc "+stamp(lastAt)+"." : "Máy không gửi số liệu.", "Xem Wi-Fi ở nhà còn không, màn bộ sạc còn sáng không. Màn tắt là bình đã cạn."]);
     if (!b.offline){
-      if (b.batt > 9 && b.batt < 17)
-        out.push(["bad","Máy có thể đang nhận nhầm hệ 12V","Áp bình chỉ "+nf1.format(b.batt)+"V, máy coi như bình 12V đã đầy nên không sạc.","Đo từng bình. Bình còn tốt thì câu mồi nguồn 24V cho máy nhận lại hệ 24V."]);
-      else if (b.batt < 21)
-        out.push(["bad","Bình rất yếu","Áp bình "+nf1.format(b.batt)+"V, dưới 21V.","Tắt đèn quạt tới khi có nắng. Đo từng bình, bình nào dưới 10,5V là đã hỏng."]);
-      if (b.batt > 29.6)
-        out.push(["bad","Áp sạc quá cao","Áp bình "+nf1.format(b.batt)+"V, cao hơn mức nạp đầy 29,0V.","Xem lại cài đặt bộ sạc: Leads, mỗi bình 13,8V. Bình nóng hoặc sôi thì gạt cầu dao tấm pin OFF."]);
-      if (b.amp > 15)
-        out.push(["warn","Dòng sạc cao so với bình","Đang sạc "+nf1.format(b.amp)+"A, hai bình khoảng 70Ah chỉ nên nhận 12–14A.","Vào cài đặt LIMIT A trên bộ sạc, hạ xuống 12–14A."]);
+      if (b.batt < sys.low)
+        out.push(["bad","Áp bình thấp","Áp bình "+nf1.format(b.batt)+"V, dưới "+nf1.format(sys.low)+"V.",sys.lowTodo]);
+      if (b.batt > sys.high)
+        out.push(["bad","Áp sạc quá cao","Áp bình "+nf1.format(b.batt)+"V, vượt mức "+nf1.format(sys.high)+"V.","Xem lại cài đặt bộ sạc: Leads, mỗi bình 13,8V. Bình nóng hoặc sôi thì gạt cầu dao tấm pin OFF."]);
+      if (b.amp > sys.maxAmp)
+        out.push(["warn","Dòng sạc cao so với bình","Đang sạc "+nf1.format(b.amp)+"A, vượt mức "+sys.maxAmp+"A của bình này.","Vào cài đặt LIMIT A trên bộ sạc, hạ xuống "+sys.limit+"."]);
       if (b.temp >= 60 || b.code === 5)
         out.push(["bad","Bộ sạc quá nóng","Nhiệt độ máy "+nf0.format(b.temp)+"°C.","Để máy chỗ thoáng, không che lỗ tản nhiệt, hạ LIMIT A."]);
       if (b.code === 8 || b.code === 9)
@@ -531,27 +563,28 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       [0,1,2,3,4,19,20,21,22,23].forEach(h => { if (h < hist.curHour && isOn("t", h)) pvOn.push(h); });
       if (pvOn.length)
         out.push(["warn","Ban đêm cầu dao tấm pin còn bật","Không có nắng mà tấm pin vẫn báo trên 15V ở "+pvOn.length+" giờ ban đêm (từ "+pvOn[0]+"h).","Tối gạt cầu dao tấm pin OFF, sáng gạt ON."]);
+      // Voltage falls ~2V on its own when charging stops, so count only the part below FLOAT_V.
       const drops = [];
       for (const day of ["y","t"]){
-        const v = hist.v[day];
-        for (let h = 1; h < 24; h++) if (v[h] != null && v[h-1] != null && v[h-1] - v[h] >= 2.5) drops.push([day, h, v[h-1], v[h]]);
+        const u = hoursNow(day), v = hist.v[day];
+        for (let h = 1; h < 24; h++) if (u[h] != null && u[h-1] != null && Math.min(FLOAT_V, u[h-1]) - u[h] >= DROP_PER_HOUR) drops.push([day, h, v[h-1], v[h]]);
       }
       if (drops.length){
         const [day, h, from, to] = drops[drops.length-1];
-        out.push([lastBoard && !lastBoard.b.offline && lastBoard.b.batt >= 24 ? "warn" : "bad","Bình tụt áp rất nhanh",(day === "t" ? "Hôm nay" : "Hôm qua")+" lúc "+h+"h, áp bình rơi từ "+nf1.format(from)+"V xuống "+nf1.format(to)+"V trong một giờ.","Đo riêng từng bình. Một bình gần 0V là bình đó đã chết, phải tháo ra. Tắt bớt tải ban đêm."]);
+        out.push([!b.offline && b.batt >= sys.volts ? "warn" : "bad","Bình tụt áp rất nhanh",(day === "t" ? "Hôm nay" : "Hôm qua")+" lúc "+h+"h, áp bình rơi từ "+nf1.format(from)+"V xuống "+nf1.format(to)+"V trong một giờ.",sys.dropTodo]);
       }
-      const noCharge = [];
+      const noCharge = [], todayV = hoursNow("t");
       for (let h = 8; h < 16; h++){
         if (h >= hist.curHour) break;
-        const P = hist.pv.t[h], A = hist.a.t[h], V = hist.v.t[h];
-        if (P != null && A != null && P > 30 && A < 0.5 && (V == null || V < 27)) noCharge.push(h);
+        const P = hist.pv.t[h], A = hist.a.t[h], V = todayV[h];
+        if (P != null && A != null && P > 30 && A < 0.5 && V != null && V < HOLD_V) noCharge.push(h);
       }
       if (noCharge.length)
         out.push(["warn","Có nắng mà không sạc","Hôm nay "+hrs(noCharge)+": tấm pin trên 30V mà dòng sạc gần 0.","Xem màn bộ sạc báo gì. Thử tắt mở lại máy (cầu dao OFF, tháo dây bình 10 giây, bắt lại, cầu dao ON)."]);
     }
     return out;
   }
-  const ALERT_ICON = {"Bộ sạc mất kết nối":"wifi-off","Máy có thể đang nhận nhầm hệ 12V":"battery-warning","Bình rất yếu":"battery-low","Áp sạc quá cao":"zap","Dòng sạc cao so với bình":"zap","Bộ sạc quá nóng":"thermometer","Máy báo lỗi dòng":"circle-alert","Ban đêm cầu dao tấm pin còn bật":"moon","Bình tụt áp rất nhanh":"trending-down","Có nắng mà không sạc":"sun"};
+  const ALERT_ICON = {"Bộ sạc mất kết nối":"wifi-off","Áp bình thấp":"battery-low","Áp sạc quá cao":"zap","Dòng sạc cao so với bình":"zap","Bộ sạc quá nóng":"thermometer","Máy báo lỗi dòng":"circle-alert","Ban đêm cầu dao tấm pin còn bật":"moon","Bình tụt áp rất nhanh":"trending-down","Có nắng mà không sạc":"sun"};
   function renderAlerts(){
     const list = computeAlerts(), ul = $("alerts"); ul.textContent = "";
     list.forEach(([tone, title, detail, todo]) => {
@@ -576,6 +609,15 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     }
   }
 
+  // One axis for both systems: hours on the other system are scaled to the one in use, and the note says so.
+  function drawVolt(){
+    const scale = day => hist.v[day].map((v, h) => v == null ? null : v * sys.volts / hist.s[day][h].volts);
+    const other = hist.s.y.concat(hist.s.t).find(x => x && x !== sys), note = $("voltNote");
+    drawChart($("voltChart"), scale("t"), scale("y"), {kind:"line", min:0, minMax: sys.volts === 12 ? 14 : 30, step: sys.volts === 12 ? 1 : 2, autoLo:true});
+    note.hidden = !other;
+    if (other) note.textContent = "Những giờ còn chạy hệ " + other.volts + "V đã được " + (other.volts > sys.volts ? "chia đôi" : "nhân đôi") + " để so với hệ " + sys.volts + "V.";
+  }
+
   async function loadHistory(){
     const now = Date.now(), p = localParts(now);
     const startLocalMidnightUtc = Date.UTC(p.y, p.m, p.d) - tz*3600e3 - 24*3600e3;
@@ -583,21 +625,26 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (!r.ok) throw new Error("history " + r.status);
     const rows = await r.json();
     const mk = () => Array(24).fill(null);
-    const w = {t:mk(), y:mk()}, v = {t:mk(), y:mk()}, a = {t:mk(), y:mk()}, pv = {t:mk(), y:mk()};
+    const w = {t:mk(), y:mk()}, v = {t:mk(), y:mk()}, a = {t:mk(), y:mk()}, pv = {t:mk(), y:mk()}, s = {t:mk(), y:mk()};
     const todayKey = p.y*400 + p.m*32 + p.d;
     (Array.isArray(rows) ? rows : []).forEach(row => {
-      const lp = localParts(Date.parse(row.hourStart)), key = lp.y*400 + lp.m*32 + lp.d;
+      const ms = Date.parse(row.hourStart), lp = localParts(ms), key = lp.y*400 + lp.m*32 + lp.d;
       const which = key === todayKey ? "t" : "y";
       if (Number.isFinite(row.avgWatt)) w[which][lp.h] = Math.max(0, row.avgWatt);
-      if (Number.isFinite(row.avgBattery) && row.avgBattery > 0) v[which][lp.h] = row.avgBattery/100;
+      if (Number.isFinite(row.avgBattery) && row.avgBattery > 0){
+        const volt = row.avgBattery/100, of = sysAt(ms, volt);
+        if (of){ v[which][lp.h] = volt; s[which][lp.h] = of; }
+      }
       if (Number.isFinite(row.avgCurrent)) a[which][lp.h] = row.avgCurrent/1000;
       if (Number.isFinite(row.avgPv)) pv[which][lp.h] = row.avgPv/100;
     });
-    hist = {w, v, a, pv, curHour: p.h};
     if (live && w.t[p.h] == null) w.t[p.h] = live.watt;
-    if (live && v.t[p.h] == null && live.batt > 0) v.t[p.h] = live.batt;
+    if (live && v.t[p.h] == null && live.batt > 0){ v.t[p.h] = live.batt; s.t[p.h] = sysOf(live.batt); }
+    hist = {w, v, a, pv, s, curHour: p.h};
+    // Offline: the last hour on record says which system is connected.
+    if (!live){ const last = s.t.concat().reverse().find(Boolean) || s.y.concat().reverse().find(Boolean); if (last) useSystem(last); }
     drawChart($("wattChart"), w.t, w.y, {kind:"bar", min:0, minMax:40, step: hi => hi <= 100 ? 40 : 200});
-    drawChart($("voltChart"), v.t, v.y, {kind:"line", min:18, minMax:30, step:2, autoLo:true});
+    drawVolt();
     lastHistAt = now;
   }
 
@@ -623,6 +670,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     days = {range, list: [...map.values()].sort((a, b) => b.key - a.key), todayKey: p.y*400 + p.m*32 + p.d};
     lastDaysAt = now;
   }
+  // The charger restarts its own daily counter when the battery is swapped, so take the larger of the two.
+  function todayWh(b){
+    const row = days && days.list.find(d => d.key === days.todayKey);
+    return Math.max(b.wh, row ? row.wh : 0);
+  }
   function drawSeg(){
     document.querySelectorAll("#daySeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.range === dayRange)));
   }
@@ -632,7 +684,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (!days || days.range !== dayRange){ el.textContent = ""; sum.textContent = "Đang đọc số liệu."; return; }
     el.textContent = "";
     const live = lastBoard && !lastBoard.b.offline ? lastBoard.b : null;
-    const list = days.list.map(d => d.key === days.todayKey ? {...d, today:true, wh: live ? Math.max(d.wh, live.wh) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
+    const list = days.list.map(d => d.key === days.todayKey ? {...d, today:true, wh: live ? todayWh(live) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
     const kwh = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});
     if (!list.length){ sum.textContent = "Chưa có số liệu ban ngày trong khoảng này."; return; }
     const total = list.reduce((t, d) => t + d.wh, 0), full = list.filter(d => !d.today);
@@ -655,6 +707,18 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     });
   }
 
+  // The charger keeps reporting "Đang sạc" or "Đã đầy" after the sun is gone; do not repeat that when nothing flows in.
+  function statusText(b){
+    const idle = b.amp < 0.5 && (b.code === 1 || ((b.code === 2 || b.code === 4) && socNumbers(b).p < 90));
+    return idle ? "Không sạc" : STATUS[b.code] || "Hoạt động";
+  }
+  function clearReadings(){
+    live = null;
+    $("gauge").hidden = true;
+    ["gPv","gTemp","gWh","gLeft","gUse","rAmp","rWatt","rStatus"].forEach(id => { $(id).textContent = "--"; $(id).dataset.tone = "none"; });
+    $("powerFill").style.width = "0";
+  }
+
   async function load(){
     const btn = $("refresh"); btn.disabled = true;
     try {
@@ -662,31 +726,35 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       if (!r.ok) throw new Error("board " + r.status);
       const j = await r.json();
       if (Number.isFinite(j.tzOffset)) tz = j.tzOffset;
-      const b = parseBoard(j);
-      const ageMin = j.lastListenAt ? (Date.now() - j.lastListenAt) / 60e3 : Infinity;
-      const [tone, title, hint] = verdict(b, ageMin, localParts(Date.now()).h);
+      const lastAt = j.lastListenAt || 0, board = parseBoard(j);
+      // Readings older than LOST_MIN are not "now": show them as missing.
+      const b = !board.offline && Date.now() - lastAt <= LOST_MIN*60e3 ? board : {offline:true};
+      if (!b.offline) useSystem(sysOf(b.batt));
+      const [tone, title, hint] = verdict(b, lastAt, localParts(Date.now()).h);
       $("verdict").dataset.tone = tone; $("vTitle").textContent = title; $("vHint").textContent = hint;
       setIcon($("vIcon"), title.startsWith("Bộ sạc mất") ? "wifi-off" : tone === "ok" ? "shield-check" : tone === "warn" ? "circle-alert" : "triangle-alert");
-      drawStrip(b, ageMin);
-      if (b.offline) $("gauge").hidden = true;
+      drawStrip(b);
+      if (b.offline) clearReadings();
       if (!b.offline){
         const watt = Math.floor(b.batt*b.amp);
         $("rAmp").textContent = nf1.format(b.amp); $("rWatt").textContent = nf0.format(watt);
         $("powerFill").style.width = Math.min(100, watt / 10) + "%";
         $("gPv").textContent = nf1.format(b.pv); $("gPv").dataset.tone = "info";
         $("gTemp").textContent = nf0.format(b.temp); $("gTemp").dataset.tone = b.temp >= 60 ? "bad" : b.temp >= 50 ? "warn" : "ok";
-        $("gWh").textContent = nf0.format(b.wh);
-        $("rStatus").textContent = STATUS[b.code] || "Hoạt động";
+        $("gWh").textContent = nf0.format(todayWh(b)); $("gWh").dataset.tone = "ok";
+        $("rStatus").textContent = statusText(b);
+        ["rAmp","rWatt","rStatus"].forEach(id => { $(id).dataset.tone = "ok"; });
         drawSoc(b);
         live = {watt, batt: b.batt};
       }
       $("body").hidden = false;
-      $("updated").textContent = "Số lúc " + (j.lastListenAt ? hhmm(j.lastListenAt) : "--:--") + " · ID " + deviceId;
-      lastBoard = {b, ageMin};
+      $("updated").textContent = "Số lúc " + (lastAt ? stamp(lastAt) : "--:--") + " · ID " + deviceId;
+      lastBoard = {b, lastAt};
       if (Date.now() - lastHistAt > 10*60e3) await loadHistory().catch(() => {});
       if (Date.now() - lastDaysAt > 30*60e3) await loadDays().catch(() => {});
       drawDays();
-      if (!b.offline && hist){ drawSoc(b); drawStrip(b, ageMin); }
+      if (!b.offline) $("gWh").textContent = nf0.format(todayWh(b));
+      if (!b.offline && hist){ drawSoc(b); drawStrip(b); $("rStatus").textContent = statusText(b); }
       renderAlerts();
       renderLoad();
     } catch (e) {
@@ -724,7 +792,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     drawDays();
     if (deviceId) loadDays().then(drawDays).catch(() => { $("daySum").textContent = "Không đọc được số liệu, bấm Tải lại."; });
   });
-  renderChecks();
+  renderSystem();
   document.addEventListener("visibilitychange", () => { if (!document.hidden && deviceId) load(); });
   start();
 })();
