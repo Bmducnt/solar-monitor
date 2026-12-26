@@ -230,13 +230,16 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   const API = "https://mppt.ngocvulab.com";
   const STATUS = {1:"Đang sạc",2:"Pin đầy (cao)",3:"Pin yếu",4:"Đã đầy",5:"Quá nhiệt",6:"Tắt tấm pin",7:"Điện áp thấp",8:"Quá dòng",9:"Lỗi dòng"};
   // Battery systems. The charger picks 12V or 24V by itself; the page reads which one from the battery voltage.
-  // Voltages named low/high are for the whole system; sag and push are per 12V battery.
+  // low, high and restOk are for the whole system; sag, push and rest are per 12V battery.
+  // rest: resting voltage of one lead-acid battery -> state of charge.
   const SYSTEMS = {
-    12: {volts:12, ah:23, low:11.8, high:15.0, sag:0.1, push:0.1, bulkAmp:2, tailAmp:1, maxAmp:5, limit:"3A",
+    12: {volts:12, ah:23, low:11.8, high:15.0, sag:0.1, push:0.1, bulkAmp:2, tailAmp:1, maxAmp:5, limit:"3A", restOk:12.2,
+      rest:[[11.5,0],[11.8,15],[12.0,30],[12.2,50],[12.5,80],[12.7,100]],
       name:"Bình 12V 23Ah (Kazuki 6-DZF-23)", nearFull:"13,8–14,8V", lvd:"Ngắt ở 11,8V, đóng lại ở 12,8V",
       lowTodo:"Tắt đèn quạt tới khi có nắng. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng.",
       dropTodo:"Tắt bớt tải ban đêm. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng."},
-    24: {volts:24, ah:32, low:21, high:29.6, sag:0.075, push:0.075, bulkAmp:3, tailAmp:1.5, maxAmp:15, limit:"12–14A",
+    24: {volts:24, ah:32, low:21, high:29.6, sag:0.075, push:0.075, bulkAmp:3, tailAmp:1.5, maxAmp:15, limit:"12–14A", restOk:24,
+      rest:[[10.5,0],[11.31,10],[11.58,20],[11.75,30],[11.9,40],[12.06,50],[12.2,60],[12.32,70],[12.42,80],[12.5,90],[12.7,100]],
       name:"Dàn bình 24V, tính theo 32Ah", nearFull:"27,6–29V", lvd:"Ngắt ở 23,6V, đóng lại ở 25,6V",
       lowTodo:"Tắt đèn quạt tới khi có nắng. Đo từng bình, bình nào dưới 10,5V là đã hỏng.",
       dropTodo:"Đo riêng từng bình. Một bình gần 0V là bình đó đã chết, phải tháo ra. Tắt bớt tải ban đêm."}
@@ -247,6 +250,8 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   // Per 12V battery, shared by both systems.
   const FULL_V = 13.6, NEAR_FULL_V = 13.7, HOLD_V = 13.5, FLOAT_V = 13.25, RESTED_V = 12.7;
   const PUSH_MAX = 0.6, FALL_PER_HOUR = 0.1, DROP_PER_HOUR = 1.25;
+  // After charging stops the voltage sinks by itself for about this long, so a fall says nothing about loads.
+  const SETTLE_HOURS = 2;
   const LOST_MIN = 15;
   const $ = id => document.getElementById(id);
   const nf1 = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -302,8 +307,8 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   function renderSystem(){
     const n = sys.volts / 12;
     $("gCap").textContent = nf0.format(capWh(sys));
-    $("socNote").textContent = sys.name + ", chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(sys.push*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Máy sạc không đo được dòng tải, nên khi áp tụt từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trở lên, trang coi là đang dùng tải và cộng bù " + nfv.format(sys.sag*n) + "V. Sai số khoảng 10–20%.";
-    $("restNote").textContent = "Lúc nghỉ (không sạc, không tải), bình từ " + sys.volts + "V trở lên là ổn. Đang sạc thì áp cao hơn, tới " + sys.nearFull + " khi gần đầy. Dưới " + nfv.format(sys.low) + "V là áp thấp, cần tắt bớt tải.";
+    $("socNote").textContent = sys.name + ", chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(sys.push*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Máy sạc không đo được dòng tải, và áp bình tự tụt khoảng " + SETTLE_HOURS + " giờ sau khi hết sạc. Vì vậy trang chỉ ghi đang dùng tải khi ban đêm áp tụt đều từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trong 3 giờ liền, lúc đó cộng bù " + nfv.format(sys.sag*n) + "V. Sai số khoảng 10–20%.";
+    $("restNote").textContent = "Lúc nghỉ (không sạc, không tải), bình từ " + nfv.format(sys.restOk) + "V trở lên là ổn. Đang sạc thì áp cao hơn, tới " + sys.nearFull + " khi gần đầy. Dưới " + nfv.format(sys.low) + "V là áp thấp, cần tắt bớt tải.";
     renderChecks();
   }
 
@@ -328,36 +333,41 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (u >= NEAR_FULL_V && b.amp >= sys.bulkAmp) return ["ok","Bình gần đầy","Áp bình "+nf1.format(b.batt)+"V, dòng còn "+nf1.format(b.amp)+"A. Dòng giảm dần khi bình đầy lên hoặc khi nắng yếu đi. Có nắng mà dòng xuống dưới "+nfv.format(sys.tailAmp)+"A là bình đầy."];
     if (u >= NEAR_FULL_V) return ["ok","Bình gần đầy","Máy đã ngừng hoặc giảm dòng vì bình chạm mốc đầy. Dòng nhỏ lúc này là bình thường."];
     if (b.amp >= 0.5 && !night) return ["ok","Đang sạc bình thường","Đang vào bình "+nf1.format(b.amp)+"A, khoảng "+nf0.format(Math.floor(b.batt*b.amp))+"W."];
-    if (night) return ["ok","Ban đêm, máy không sạc","Bình đang chạy tải. Sáng mai có nắng máy sẽ sạc lại."];
+    if (night) return ["ok","Ban đêm, máy không sạc","Trời sáng, có nắng máy sẽ sạc lại."];
     return ["ok","Nắng yếu, sạc ít","Dòng sạc nhỏ do nắng yếu hoặc trời sáng sớm, chiều tối."];
   }
 
 
-  // Resting voltage of one 12V lead-acid battery -> state of charge.
-  const REST = [[10.5,0],[11.31,10],[11.58,20],[11.75,30],[11.9,40],[12.06,50],[12.2,60],[12.32,70],[12.42,80],[12.5,90],[12.7,100]];
-  function socFromRest(v){
-    if (v <= REST[0][0]) return 0;
-    for (let i = 1; i < REST.length; i++){
-      const [v1,p1] = REST[i-1], [v2,p2] = REST[i];
+  function socFromRest(v, of = sys){
+    const rest = of.rest;
+    if (v <= rest[0][0]) return 0;
+    for (let i = 1; i < rest.length; i++){
+      const [v1,p1] = rest[i-1], [v2,p2] = rest[i];
       if (v <= v2) return p1 + (v - v1) / (v2 - v1) * (p2 - p1);
     }
     return 100;
   }
-  // The charger measures only its own output, never the load. Read the load from the voltage trend instead:
-  // a fall of FALL_PER_HOUR while under RESTED_V means the battery is feeding a load.
   // One day's hourly voltages per 12V battery, only for hours on the system in use now.
   const hoursNow = day => hist.v[day].map((v, h) => v != null && hist.s[day][h] === sys ? perBatt(v) : null);
+  // The charger never measures the load. Claim one only at night, when the voltage has kept falling through
+  // three full hours that all come after SETTLE_HOURS without charging. Missing hours mean no claim.
+  function loadRunning(u, now){
+    const volts = hoursNow("y").concat(hoursNow("t")), amps = hist.a.y.concat(hist.a.t), i = 24 + now.h;
+    // Below 0.5A at night the reading is only the sensor's offset, so count weak current in daylight hours only.
+    const idle = k => amps[k] != null && amps[k] < (k % 24 >= 6 && k % 24 < 18 ? 0.1 : 0.5);
+    for (let k = i - 3 - SETTLE_HOURS; k < i; k++) if (!idle(k)) return false;
+    const seen = volts.slice(i - 3, i);
+    if (seen.some(v => v == null) || seen[0] >= RESTED_V) return false;
+    return seen[0] - seen[1] >= FALL_PER_HOUR && seen[1] - seen[2] >= FALL_PER_HOUR
+      && (seen[2] - u) / ((now.mi + 30) / 60) >= FALL_PER_HOUR;
+  }
   function socContext(b){
     const ctx = {night: isNight() && b.pv < 15, falling: false, fullToday: false, absorbHours: 0};
     if (!hist) return ctx;
     const p = localParts(Date.now()), today = hoursNow("t");
     ctx.fullToday = today.some((v, h) => v != null && h <= p.h && v >= FULL_V);
     ctx.absorbHours = today.filter((v, h) => v != null && h < p.h && v >= FULL_V).length;
-    const prevH = p.h === 0 ? 23 : p.h - 1, prev = (p.h === 0 ? hoursNow("y") : today)[prevH], u = perBatt(b.batt);
-    if (prev != null && u < RESTED_V){
-      const hours = (p.mi + 30) / 60;
-      ctx.falling = (prev - u) / hours >= FALL_PER_HOUR;
-    }
+    ctx.falling = ctx.night && loadRunning(perBatt(b.batt), p);
     return ctx;
   }
   function estimateSoc(b){
@@ -454,8 +464,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     for (let h = 0; h <= 9; h++) if (h < hist.curHour) pts.push({day:"t", h, label: h});
     const W = pt => hist.w[pt.day][pt.h], V = pt => hist.v[pt.day][pt.h];
     // At night the charger still reports 5–14W from its current offset, so "no sun" means under 20W.
-    let si = pts.findIndex(pt => V(pt) != null && W(pt) != null && W(pt) < 20 && (pt.day === "t" || pt.h >= 18));
-    if (si < 0) return {err: "Tối qua chưa có số liệu lúc tắt nắng."};
+    const idleFrom = pts.findIndex(pt => V(pt) != null && W(pt) != null && W(pt) < 20 && (pt.day === "t" || pt.h >= 18));
+    if (idleFrom < 0) return {err: "Tối qua chưa có số liệu lúc tắt nắng."};
+    const si = pts.findIndex((pt, i) => i >= idleFrom + SETTLE_HOURS && V(pt) != null);
+    if (si < 0) return {err: "Chưa đủ số liệu tới sáng nay."};
     let ei = -1;
     for (let i = si + 1; i < pts.length; i++){
       const pt = pts[i];
@@ -467,7 +479,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     const seen = span.filter(pt => V(pt) != null), of = hist.s[span[0].day][span[0].h];
     // One system all night and every hour above a flat battery, otherwise the voltage says nothing about the load.
     if (!of || seen.some(pt => hist.s[pt.day][pt.h] !== of || perBatt(V(pt), of) < 9)) return {err: "Áp bình đêm qua bất thường nên không tính được."};
-    const soc0 = socFromRest(perBatt(V(span[0]), of)), soc1 = socFromRest(perBatt(V(span[span.length-1]), of));
+    const soc0 = socFromRest(perBatt(V(span[0]), of), of), soc1 = socFromRest(perBatt(V(span[span.length-1]), of), of);
     const wh = Math.max(0, (soc0 - soc1) / 100 * capWh(of));
     const hours = (span[span.length-1].day === "t" ? span[span.length-1].h + 24 : span[span.length-1].h) - span[0].h;
     return {wh, avg: hours > 0 ? wh / hours : 0, from: span[0].h, to: span[span.length-1].h + 1};
@@ -476,7 +488,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     const r = estimateNightLoad(), el = $("gLoad"), note = $("loadNote");
     if (r.err){ el.textContent = "--"; el.dataset.tone = "none"; note.textContent = "Tải đêm qua: " + r.err.charAt(0).toLowerCase() + r.err.slice(1); return; }
     el.textContent = "~" + nf0.format(Math.round(r.wh / 10) * 10); el.dataset.tone = "info";
-    note.textContent = "Tải đêm qua tính từ " + r.from + "h tối qua tới " + (r.to % 24) + "h sáng nay, trung bình khoảng " + nf0.format(r.avg) + "W. Ước tính theo mức pin đầu tối và sáng sớm, có thể lệch 20–30%.";
+    note.textContent = "Tải đêm qua tính từ " + r.from + "h tối qua tới " + (r.to % 24) + "h sáng nay, trung bình khoảng " + nf0.format(r.avg) + "W. Ước tính theo mức pin ở hai giờ đó, có thể lệch 20–30%.";
   }
 
 
