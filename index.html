@@ -233,14 +233,15 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   // low, high and restOk are for the whole system; sag, push and rest are per 12V battery.
   // rest: resting voltage of one lead-acid battery -> state of charge.
   const SYSTEMS = {
-    12: {volts:12, ah:23, low:11.8, high:15.0, sag:0.1, push:0.1, bulkAmp:2, tailAmp:1, maxAmp:5, limit:"3A", restOk:12.2,
+    // ah is the only place the 12V capacity lives. 60 is a guess: the label on this battery has not been read yet.
+    12: {volts:12, ah:60, low:11.8, high:15.0, sag:0.1, push:0.1, bulkAmp:2, tailAmp:1, maxAmp:8, limit:"6A", restOk:12.2,
       rest:[[11.5,0],[11.8,15],[12.0,30],[12.2,50],[12.5,80],[12.7,100]],
-      name:"Bình 12V 23Ah (Kazuki 6-DZF-23)", nearFull:"13,8–14,8V", lvd:"Ngắt ở 11,8V, đóng lại ở 12,8V",
+      name:"Bình ô tô Đồng Nai CMF 12V", nearFull:"13,8–14,8V", lvd:"Ngắt ở 11,8V, đóng lại ở 12,8V",
       lowTodo:"Tắt đèn quạt tới khi có nắng. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng.",
       dropTodo:"Tắt bớt tải ban đêm. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng."},
     24: {volts:24, ah:32, low:21, high:29.6, sag:0.075, push:0.075, bulkAmp:3, tailAmp:1.5, maxAmp:15, limit:"12–14A", restOk:24,
       rest:[[10.5,0],[11.31,10],[11.58,20],[11.75,30],[11.9,40],[12.06,50],[12.2,60],[12.32,70],[12.42,80],[12.5,90],[12.7,100]],
-      name:"Dàn bình 24V, tính theo 32Ah", nearFull:"27,6–29V", lvd:"Ngắt ở 23,6V, đóng lại ở 25,6V",
+      name:"Dàn bình 24V", nearFull:"27,6–29V", lvd:"Ngắt ở 23,6V, đóng lại ở 25,6V",
       lowTodo:"Tắt đèn quạt tới khi có nắng. Đo từng bình, bình nào dưới 10,5V là đã hỏng.",
       dropTodo:"Đo riêng từng bình. Một bình gần 0V là bình đó đã chết, phải tháo ra. Tắt bớt tải ban đêm."}
   };
@@ -307,7 +308,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   function renderSystem(){
     const n = sys.volts / 12;
     $("gCap").textContent = nf0.format(capWh(sys));
-    $("socNote").textContent = sys.name + ", chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(sys.push*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Máy sạc không đo được dòng tải, và áp bình tự tụt khoảng " + SETTLE_HOURS + " giờ sau khi hết sạc. Vì vậy trang chỉ ghi đang dùng tải khi ban đêm áp tụt đều từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trong 3 giờ liền, lúc đó cộng bù " + nfv.format(sys.sag*n) + "V. Sai số khoảng 10–20%.";
+    $("socNote").textContent = sys.name + ", tính theo " + sys.ah + "Ah, chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(sys.push*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Máy sạc không đo được dòng tải, và áp bình tự tụt khoảng " + SETTLE_HOURS + " giờ sau khi hết sạc. Vì vậy trang chỉ ghi đang dùng tải khi ban đêm áp tụt đều từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trong 3 giờ liền, lúc đó cộng bù " + nfv.format(sys.sag*n) + "V. Sai số khoảng 10–20%.";
     $("restNote").textContent = "Lúc nghỉ (không sạc, không tải), bình từ " + nfv.format(sys.restOk) + "V trở lên là ổn. Đang sạc thì áp cao hơn, tới " + sys.nearFull + " khi gần đầy. Dưới " + nfv.format(sys.low) + "V là áp thấp, cần tắt bớt tải.";
     renderChecks();
   }
