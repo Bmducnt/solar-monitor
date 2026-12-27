@@ -258,9 +258,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   const pushPerAmp = of => PUSH_AH / of.ah;
   // Upper bound on the push: 14A (LIMIT A) on 66Ah gives 0.77V per battery. Above that the readings carry no resting reference.
   const PUSH_MAX = 0.8;
-  // Voltage left on a battery right after charging stops, fading over about SURFACE_TAU hours. From the evening of 26/12 with
-  // loads off: 0.23, 0.15, 0.09, 0.02V above rest at 1.3, 2.3, 3.3, 4.3 hours after sunset. Only one usable evening so far.
-  const SURFACE_V = 0.4, SURFACE_TAU = 2;
+  // Surface voltage: what is left on a battery after charging stops, at most SURFACE_V, fading over about SURFACE_TAU hours.
+  // From the evening of 26/12 with loads off: 0.23, 0.15, 0.09, 0.02V above rest at 1.3, 2.3, 3.3, 4.3 hours after sunset.
+  // It exists only if the battery was still above SURFACE_FROM when charging stopped. On 27/12 the sun faded with the lights on
+  // and the bank ended the afternoon at 24.1V: nothing was left to subtract.
+  const SURFACE_V = 0.4, SURFACE_TAU = 2, SURFACE_FROM = 13;
   // Full means the voltage is at the absorb level and the current has tapered below 0.02C (1.3A on 66Ah).
   const tailAmp = of => 0.02 * of.ah;
   // Charging starts at 1A and ends below 0.5A, so a passing cloud does not flip the state.
@@ -308,9 +310,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   const pad = n => String(n).padStart(2,"0");
   const stamp = ms => { const p = localParts(ms); return pad(p.h)+":"+pad(p.mi)+" "+pad(p.d)+"/"+pad(p.m+1); };
 
-  // When this phone last saw the charger charging; finer than the hourly history.
-  let chargedAt = 0;
-  try { chargedAt = Number(localStorage.getItem("mppt-charged")) || 0; } catch (e) {}
+  // When this phone last saw the charger charging, and the voltage per battery without the push; finer than the hourly history.
+  let chargedAt = 0, chargedU = 0;
+  try { [chargedAt, chargedU] = (localStorage.getItem("mppt-charged") || "").split("|").map(x => Number(x) || 0).concat(0); } catch (e) {}
   let sys = SYSTEMS[12];
   const sysOf = v => SYSTEMS[v < SPLIT_V ? 12 : 24];
   // null for an hour whose average mixes both systems.
@@ -388,25 +390,19 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
   function noteCharging(b){
     if (!isCharging(b)) return;
-    chargedAt = Date.now();
-    try { localStorage.setItem("mppt-charged", String(chargedAt)); } catch (e) {}
+    chargedAt = Date.now(); chargedU = perBatt(b.batt) - b.amp * pushPerAmp(sys);
+    try { localStorage.setItem("mppt-charged", chargedAt + "|" + chargedU.toFixed(3)); } catch (e) {}
   }
-  // Slow part of the push, per battery: builds as strong charging tails off, then fades after it stops.
-  function surfaceLeft(charging, now){
-    const amps = ["y","t"].flatMap(day => hist.a[day].map((a, h) => hist.s[day][h] === sys && h >= 6 && h < 18 && a != null ? a : 0));
-    const i = 24 + now.h;
+  // Surface voltage still on each battery now that charging has stopped; 0 when there was none or a load has already pulled it off.
+  function surfaceLeft(u, now){
+    const amps = hist.a.y.concat(hist.a.t), volts = hoursNow("y").concat(hoursNow("t")), i = 24 + now.h;
     let last = i - 1;
-    while (last >= 0 && amps[last] < CHARGE_OFF) last--;
-    if (last < 0) return 0;
-    const dayStart = Math.floor(last / 24) * 24, peak = Math.max(...amps.slice(dayStart, dayStart + 24));
-    // An hour with less current than the one before it is the hour the sun went; place the stop inside it.
-    const stop = last + Math.min(1, last > dayStart && amps[last-1] ? amps[last] / amps[last-1] : 1);
-    const seen = i + now.mi / 60 - (Date.now() - chargedAt) / 3600e3;
-    const idle = charging && last === i - 1 ? 0 : Math.max(0, i + now.mi / 60 - Math.max(stop, seen <= i + 1 ? seen : 0));
-    const faded = 1 - Math.min(1, amps[i-1] / peak);
-    // Ramp in over the first half hour so a cloud that cuts the current does not make the percentage jump.
-    const share = charging ? faded : Math.max(faded, Math.min(1, idle / 0.5));
-    return SURFACE_V * Math.min(1, peak / (0.1 * sys.ah)) * share * Math.exp(-idle / SURFACE_TAU);
+    while (last >= 0 && !(last % 24 >= 6 && last % 24 < 18 && volts[last] != null && amps[last] >= CHARGE_ON)) last--;
+    const nowH = i + now.mi / 60, seenH = nowH - (Date.now() - chargedAt) / 3600e3;
+    const stop = seenH > last + 1 || last < 0 ? {h: seenH, u: chargedU} : {h: last + 1, u: volts[last] - amps[last] * pushPerAmp(sys)};
+    const start = Math.min(SURFACE_V, stop.u - SURFACE_FROM);
+    // Whatever the voltage has lost since the stop came off the surface first, so a fall under load leaves nothing to subtract.
+    return Math.max(0, Math.min(start * Math.exp(-Math.max(0, nowH - stop.h) / SURFACE_TAU), start - (stop.u - u)));
   }
   function socContext(b){
     const ctx = {night: isNight() && b.pv < 15, charging: isCharging(b), falling: false, fullToday: false, absorbHours: 0, surface: 0};
@@ -415,12 +411,12 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     ctx.fullToday = today.some((v, h) => v != null && h < p.h && v >= FULL_V && hist.a.t[h] != null && hist.a.t[h] < tailAmp(sys));
     ctx.absorbHours = today.filter((v, h) => v != null && h < p.h && v >= FULL_V).length;
     ctx.falling = ctx.night && loadRunning(perBatt(b.batt), p);
-    ctx.surface = surfaceLeft(ctx.charging, p);
+    if (!ctx.charging) ctx.surface = surfaceLeft(perBatt(b.batt), p);
     return ctx;
   }
-  // Three states: charging, just stopped (surface voltage still fading) and resting. The same subtraction covers all of them,
-  // so the percentage moves smoothly between states. Loads are not compensated, because the charger does not measure them:
-  // lights on by day make the push look bigger than it is, lights on at night pull the voltage, and the percentage, down.
+  // Three states: charging (subtract the push), just stopped (subtract the surface voltage, if any) and resting (plain table).
+  // Loads are not compensated, because the charger does not measure them and the voltage alone cannot tell a load from an
+  // emptier battery: lights on pull the voltage, and the percentage, below the real level.
   function estimateSoc(b){
     const ctx = socContext(b), u = perBatt(b.batt);
     if (ctx.falling) return {pct: socFromRest(u + sys.sag), mode: "load"};
@@ -433,7 +429,8 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       // rising to 95% as the current nears the tail. Hours already spent at the absorb level add 5% each, never past 95%.
       const c = Math.min(1, Math.max(0, (b.amp / sys.ah - 0.02) / 0.08));
       const cap = Math.min(95, 95 - 15 * c + (full ? 5 * ctx.absorbHours : 0));
-      const push = Math.min(PUSH_MAX, Math.max(b.amp * pushPerAmp(sys), ctx.surface));
+      // Under CHARGE_ON the loads take all of it and nothing pushes the battery up.
+      const push = b.amp < CHARGE_ON ? 0 : Math.min(PUSH_MAX, b.amp * pushPerAmp(sys));
       const raw = full ? 100 : socFromRest(u - push);
       return {pct: Math.min(cap, raw), mode: full ? "absorb" : raw > cap ? "capped" : amps};
     }
