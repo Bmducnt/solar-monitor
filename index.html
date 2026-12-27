@@ -163,6 +163,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     <div>
       <h1 id="vTitle">Đang đọc số liệu bộ sạc</h1>
       <p class="hint" id="vHint">Chờ vài giây.</p>
+      <p class="hint" id="cutNote" hidden></p>
       <a class="alertlink" id="alertLink" href="#alertsHead" hidden></a>
       <form class="ask" id="askForm" hidden>
         <input id="askId" inputmode="numeric" pattern="[0-9]+" placeholder="ID bộ sạc (số trên tem)" aria-label="ID bộ sạc" required>
@@ -270,6 +271,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   const FALL_PER_HOUR = 0.1, DROP_PER_HOUR = 1.25;
   // After charging stops the voltage sinks by itself for about this long, so a fall says nothing about loads.
   const SETTLE_HOURS = 2;
+  // The load cut-off board (XH-M609) is not wired to the charger. When it trips, the voltage jumps with no charging behind it.
+  // The largest such rise without a trip was 0.25V over two hours (10/12), on nights when the 24V bank was still above 18V.
+  // A bank under load is still sinking before the trip, which hides part of the jump in the averages: add that hour's fall back,
+  // up to CUT_FALL, but the averages themselves must rise by CUT_SEEN.
+  const CUT_RISE = 0.4, CUT_SEEN = 0.3, CUT_FALL = 0.2, CUT_BELOW = 12.1;
   const LOST_MIN = 15;
   const $ = id => document.getElementById(id);
   const nf1 = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -532,6 +538,31 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     const wh = Math.max(0, (soc0 - soc1) / 100 * capWh(of));
     const hours = (span[span.length-1].day === "t" ? span[span.length-1].h + 24 : span[span.length-1].h) - span[0].h;
     return {wh, avg: hours > 0 ? wh / hours : 0, from: span[0].h, to: span[span.length-1].h + 1};
+  }
+  // Hour of the latest likely load cut in the past 24 hours, or null. The API keeps only hourly average voltages, so the hour is
+  // the finest answer and it arrives one to two hours late. Someone switching the lights off at low voltage looks the same.
+  function findLoadCut(){
+    if (!hist) return null;
+    const volts = hoursNow("y").concat(hoursNow("t")), amps = hist.a.y.concat(hist.a.t), now = 24 + hist.curHour;
+    const idle = k => volts[k] != null && amps[k] != null && amps[k] < CHARGE_OFF;
+    let cut = null;
+    for (let k = Math.max(1, now - 24); k + 1 < now; k++){
+      const h = k % 24;
+      if ((h >= 6 && h < 18) || !idle(k-1) || !idle(k) || !idle(k+1) || volts[k-1] > CUT_BELOW) continue;
+      const step = (a, b) => (volts[b] - volts[a]) * sys.volts / 12;
+      const fall = k > 1 && idle(k-2) ? Math.min(CUT_FALL, Math.max(0, -step(k-2, k-1))) : 0;
+      const seen = step(k-1, k+1), rise = seen + fall, own = step(k-1, k) + fall;
+      // The hour of the cut already averages higher than expected; if not, the jump belongs to the next hour.
+      if (seen < CUT_SEEN - 1e-6 || rise < CUT_RISE - 1e-6 || own < rise * 0.1) continue;
+      // One jump can qualify in two neighbouring hours: keep the one with the larger rise.
+      if (!cut || k > cut.k + 1 || rise > cut.rise) cut = {k, h, rise};
+    }
+    return cut;
+  }
+  function renderCut(){
+    const cut = findLoadCut(), el = $("cutNote");
+    el.hidden = !cut;
+    el.textContent = cut ? "Mạch bảo vệ có thể đã cắt tải trong khoảng " + cut.h + "h tới " + (cut.h + 1) % 24 + "h." : "";
   }
   function renderLoad(){
     const r = estimateNightLoad(), el = $("gLoad"), note = $("loadNote");
@@ -818,6 +849,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       if (!b.offline && hist){ drawSoc(b); drawStrip(b); $("rStatus").textContent = statusText(b); }
       renderAlerts();
       renderLoad();
+      renderCut();
     } catch (e) {
       $("verdict").dataset.tone = "bad";
       setIcon($("vIcon"), "wifi-off");
