@@ -230,18 +230,18 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   const API = "https://mppt.ngocvulab.com";
   const STATUS = {1:"Đang sạc",2:"Pin đầy (cao)",3:"Pin yếu",4:"Đã đầy",5:"Quá nhiệt",6:"Tắt tấm pin",7:"Điện áp thấp",8:"Quá dòng",9:"Lỗi dòng"};
   // Battery systems. The charger picks 12V or 24V by itself; the page reads which one from the battery voltage.
-  // low, high and restOk are for the whole system; sag, push and rest are per 12V battery.
-  // rest: resting voltage of one lead-acid battery -> state of charge.
+  // low, high and restOk are for the whole system; sag and push are per 12V battery.
+  // REST: resting voltage of one 12V lead-acid battery -> state of charge.
+  const REST = [[11.5,0],[11.8,15],[12.0,30],[12.2,50],[12.5,80],[12.7,100]];
+  // ah is the only place each capacity lives.
   const SYSTEMS = {
-    // ah is the only place the 12V capacity lives. 60 is a guess: the label on this battery has not been read yet.
+    // 60 is a guess: the label on this battery has not been read yet.
     12: {volts:12, ah:60, low:11.8, high:15.0, sag:0.1, push:0.1, bulkAmp:2, tailAmp:1, maxAmp:8, limit:"6A", restOk:12.2,
-      rest:[[11.5,0],[11.8,15],[12.0,30],[12.2,50],[12.5,80],[12.7,100]],
       name:"Bình ô tô Đồng Nai CMF 12V", nearFull:"13,8–14,8V", lvd:"Ngắt ở 11,8V, đóng lại ở 12,8V",
       lowTodo:"Tắt đèn quạt tới khi có nắng. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng.",
       dropTodo:"Tắt bớt tải ban đêm. Tắt hết tải mà bình vẫn dưới 10,5V là bình đã hỏng."},
-    24: {volts:24, ah:32, low:21, high:29.6, sag:0.075, push:0.075, bulkAmp:3, tailAmp:1.5, maxAmp:15, limit:"12–14A", restOk:24,
-      rest:[[10.5,0],[11.31,10],[11.58,20],[11.75,30],[11.9,40],[12.06,50],[12.2,60],[12.32,70],[12.42,80],[12.5,90],[12.7,100]],
-      name:"Dàn bình 24V", nearFull:"27,6–29V", lvd:"Ngắt ở 23,6V, đóng lại ở 25,6V",
+    24: {volts:24, ah:66, low:23.6, high:29.6, sag:0.075, push:0.075, bulkAmp:3, tailAmp:1.5, maxAmp:10, limit:"6A", restOk:24.4,
+      name:"6 bình 12V 22Ah (3 dàn)", nearFull:"27,6–29V", lvd:"Ngắt ở 23,6V, đóng lại ở 25,6V",
       lowTodo:"Tắt đèn quạt tới khi có nắng. Đo từng bình, bình nào dưới 10,5V là đã hỏng.",
       dropTodo:"Đo riêng từng bình. Một bình gần 0V là bình đó đã chết, phải tháo ra. Tắt bớt tải ban đêm."}
   };
@@ -339,11 +339,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
 
 
-  function socFromRest(v, of = sys){
-    const rest = of.rest;
-    if (v <= rest[0][0]) return 0;
-    for (let i = 1; i < rest.length; i++){
-      const [v1,p1] = rest[i-1], [v2,p2] = rest[i];
+  function socFromRest(v){
+    if (v <= REST[0][0]) return 0;
+    for (let i = 1; i < REST.length; i++){
+      const [v1,p1] = REST[i-1], [v2,p2] = REST[i];
       if (v <= v2) return p1 + (v - v1) / (v2 - v1) * (p2 - p1);
     }
     return 100;
@@ -478,9 +477,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (ei < 0 || pts[ei].day !== "t") return {err: "Chưa đủ số liệu tới sáng nay."};
     const span = pts.slice(si, ei + 1);
     const seen = span.filter(pt => V(pt) != null), of = hist.s[span[0].day][span[0].h];
-    // One system all night and every hour above a flat battery, otherwise the voltage says nothing about the load.
-    if (!of || seen.some(pt => hist.s[pt.day][pt.h] !== of || perBatt(V(pt), of) < 9)) return {err: "Áp bình đêm qua bất thường nên không tính được."};
-    const soc0 = socFromRest(perBatt(V(span[0]), of), of), soc1 = socFromRest(perBatt(V(span[span.length-1]), of), of);
+    // The night must be on the system in use now and above a flat battery, otherwise the voltage says nothing about the load.
+    if (of !== sys || seen.some(pt => hist.s[pt.day][pt.h] !== of || perBatt(V(pt), of) < 9)) return {err: "Áp bình đêm qua bất thường nên không tính được."};
+    const soc0 = socFromRest(perBatt(V(span[0]), of)), soc1 = socFromRest(perBatt(V(span[span.length-1]), of));
     const wh = Math.max(0, (soc0 - soc1) / 100 * capWh(of));
     const hours = (span[span.length-1].day === "t" ? span[span.length-1].h + 24 : span[span.length-1].h) - span[0].h;
     return {wh, avg: hours > 0 ? wh / hours : 0, from: span[0].h, to: span[span.length-1].h + 1};
