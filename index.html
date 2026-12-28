@@ -230,6 +230,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 <script>
 (() => {
   const API = "https://mppt.ngocvulab.com";
+  // One reading about every 5 minutes, saved by .github/workflows/record.yml because the API keeps only hourly averages.
+  // Runs can be late or missing, so everything that uses it falls back to the hourly history.
+  const READINGS = "https://raw.githubusercontent.com/Bmducnt/solar-monitor/data/readings.csv";
   const STATUS = {1:"Đang sạc",2:"Pin đầy (cao)",3:"Pin yếu",4:"Đã đầy",5:"Quá nhiệt",6:"Tắt tấm pin",7:"Điện áp thấp",8:"Quá dòng",9:"Lỗi dòng"};
   // Battery systems. The charger picks 12V or 24V by itself; the page reads which one from the battery voltage.
   // low, high and restOk are for the whole system; sag is per 12V battery.
@@ -282,6 +285,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   // A bank under load is still sinking before the trip, which hides part of the jump in the averages: add that hour's fall back,
   // up to CUT_FALL, but the averages themselves must rise by CUT_SEEN.
   const CUT_RISE = 0.4, CUT_SEEN = 0.3, CUT_FALL = 0.2, CUT_BELOW = 12.1;
+  // Same event in the 5-minute readings, which come in steps of 0.1V. CUT_KEEP: what must remain of the rise, so a short dip
+  // when a motor starts does not count. Past CUT_GAP_MIN between readings the page gives a range instead of a time.
+  const CUT_JUMP = 0.3, CUT_KEEP = 0.2, CUT_GAP_MIN = 15, CUT_GAP_MAX = 90;
+  // Per battery. Resting overnight on 27/12 the bank lost at most 0.04V an hour by itself; about 7A of lights takes twice that.
+  const LOAD_FALL = 0.05, LOAD_HOURS = 3;
   const LOST_MIN = 15;
   const $ = id => document.getElementById(id);
   const nf1 = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:1,maximumFractionDigits:1});
@@ -301,7 +309,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   document.querySelectorAll("[data-icon]").forEach(h => { h.replaceWith(iconEl(h.dataset.icon)); });
   let days = null, lastDaysAt = 0, dayReq = 0, dayRange = "7";
   try { const r = localStorage.getItem("mppt-days"); if (r === "7" || r === "30" || r === "month") dayRange = r; } catch (e) {}
-  let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null;
+  let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null, readings = [], lastReadingsAt = 0;
 
   function readId(){
     const h = decodeURIComponent(location.hash.slice(1)).trim();
@@ -421,7 +429,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   // probably below sys.ah, which would make the true rise per amp-hour steeper. Lights left on until morning pull the 4h-6h
   // voltage, and this bound, too low. 100 when those hours are missing, had current, or ran on the other system.
   function dayCeiling(b){
-    const rest = [4, 5].filter(h => hist.v.t[h] != null && hist.s.t[h] === sys && hist.a.t[h] != null && hist.a.t[h] < 0.05).map(h => perBatt(hist.v.t[h]));
+    const p = localParts(Date.now()), dawn = Date.UTC(p.y, p.m, p.d, 4) - tz*3600e3;
+    const fine = readings.filter(x => x.t >= dawn && x.t < dawn + 2*3600e3 && x.a < 0.05 && sysAt(x.t, x.v) === sys).map(x => perBatt(x.v));
+    // Readings are in 0.1V steps: average at least 6 of them, otherwise use the hourly averages.
+    const rest = fine.length >= 6 ? fine : [4, 5].filter(h => hist.v.t[h] != null && hist.s.t[h] === sys && hist.a.t[h] != null && hist.a.t[h] < 0.05).map(h => perBatt(hist.v.t[h]));
     if (!rest.length) return 100;
     const start = socFromRest(rest.reduce((t, v) => t + v, 0) / rest.length);
     return Math.min(100, start + todayWh(b) / b.batt * CHARGE_KEEP / sys.ah * 100);
@@ -552,10 +563,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     const seen = span.filter(pt => V(pt) != null), of = hist.s[span[0].day][span[0].h];
     // The night must be on the system in use now and above a flat battery, otherwise the voltage says nothing about the load.
     if (of !== sys || seen.some(pt => hist.s[pt.day][pt.h] !== of || perBatt(V(pt), of) < 9)) return {err: "Áp bình đêm qua bất thường nên không tính được."};
-    const soc0 = socFromRest(perBatt(V(span[0]), of)), soc1 = socFromRest(perBatt(V(span[span.length-1]), of));
-    const wh = Math.max(0, (soc0 - soc1) / 100 * capWh(of));
-    const hours = (span[span.length-1].day === "t" ? span[span.length-1].h + 24 : span[span.length-1].h) - span[0].h;
-    return {wh, avg: hours > 0 ? wh / hours : 0, from: span[0].h, to: span[span.length-1].h + 1};
+    // A resting battery also sinks slowly. Only hours that fall as fast as a real load count, and one or two of them prove nothing.
+    const used = span.slice(1).map((pt, i) => ({pt, u0: V(span[i]), u1: V(pt)})).filter(x => x.u0 != null && x.u1 != null && perBatt(x.u0 - x.u1, of) >= LOAD_FALL);
+    if (used.length < LOAD_HOURS) return {};
+    const wh = used.reduce((t, x) => t + socFromRest(perBatt(x.u0, of)) - socFromRest(perBatt(x.u1, of)), 0) / 100 * capWh(of);
+    return {wh, avg: wh / used.length, from: (used[0].pt.h + 23) % 24, to: used[used.length-1].pt.h + 1};
   }
   // Hour of the latest likely load cut in the past 24 hours, or null. The API keeps only hourly average voltages, so the hour is
   // the finest answer and it arrives one to two hours late. Someone switching the lights off at low voltage looks the same.
@@ -577,13 +589,53 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     }
     return cut;
   }
+  // The same cut from the 5-minute readings: {from, to} are the readings on either side of the jump. Null when there is none.
+  function findFineCut(){
+    const now = Date.now(), b = lastBoard && lastBoard.b;
+    const live = b && !b.offline && lastBoard.lastAt > (readings.length ? readings[readings.length-1].t : 0) ? [{t: lastBoard.lastAt, v: b.batt, a: b.amp}] : [];
+    const list = readings.concat(live).filter(x => x.t > now - 24*3600e3 && x.t <= now && sysAt(x.t, x.v) === sys);
+    const dark = x => { const h = localParts(x.t).h; return (h >= 17 || h < 6) && x.a < CHARGE_OFF; };
+    const min = (a, c) => (c.t - a.t) / 60e3, eps = 1e-6;
+    let cut = null;
+    for (let i = 0; i + 1 < list.length; i++){
+      const low = list[i], next = list[i+1];
+      if (!dark(low) || !dark(next) || perBatt(low.v) > CUT_BELOW + eps || min(low, next) > CUT_GAP_MAX) continue;
+      // The jump may take a few readings; a single longer gap is accepted on its own.
+      let j = i + 1;
+      while (j + 1 < list.length && dark(list[j+1]) && min(low, list[j+1]) <= CUT_GAP_MIN && list[j+1].v > list[j].v) j++;
+      const high = list[j], floor = high.v - CUT_KEEP + eps;
+      if (high.v - low.v < CUT_JUMP - eps) continue;
+      const prev = list[i-1];
+      if (prev && min(prev, low) <= 30 && prev.v > floor) continue;
+      if (list.slice(j + 1).some(x => min(high, x) <= CUT_GAP_MIN && x.v < low.v + CUT_KEEP - eps)) continue;
+      let k = i;
+      for (let m = i; m < j; m++) if (list[m+1].v - list[m].v > list[k+1].v - list[k].v) k = m;
+      cut = {from: list[k].t, to: list[k+1].t};
+      i = j - 1;
+    }
+    return cut;
+  }
+  function cutText(){
+    const fine = findFineCut(), hour = findLoadCut();
+    if (hour){
+      const p = localParts(Date.now()), start = Date.UTC(p.y, p.m, p.d) - tz*3600e3 + (hour.k - 24)*3600e3;
+      // Trust the readings over the hourly guess wherever they cover that hour.
+      const covered = readings.filter(x => x.t >= start - 30*60e3 && x.t < start + 90*60e3).length >= 4;
+      if (!covered && !(fine && fine.to > start)) return "trong khoảng " + hour.h + "h tới " + (hour.h + 1) % 24 + "h";
+    }
+    if (!fine) return "";
+    const clock = ms => { const p = localParts(ms); return pad(p.h) + ":" + pad(p.mi); };
+    return (fine.to - fine.from) / 60e3 <= CUT_GAP_MIN ? "lúc " + clock((fine.from + fine.to) / 2) : "trong khoảng " + clock(fine.from) + " tới " + clock(fine.to);
+  }
   function renderCut(){
-    const cut = findLoadCut(), el = $("cutNote");
-    el.hidden = !cut;
-    el.textContent = cut ? "Mạch bảo vệ có thể đã cắt tải trong khoảng " + cut.h + "h tới " + (cut.h + 1) % 24 + "h." : "";
+    const when = cutText(), el = $("cutNote");
+    el.hidden = !when;
+    el.textContent = when ? "Mạch bảo vệ có thể đã cắt tải " + when + "." : "";
   }
   function renderLoad(){
     const r = estimateNightLoad(), el = $("gLoad"), note = $("loadNote");
+    note.hidden = !r.err && r.wh == null;
+    if (note.hidden){ el.textContent = "--"; el.dataset.tone = "none"; return; }
     if (r.err){ el.textContent = "--"; el.dataset.tone = "none"; note.textContent = "Tải đêm qua: " + r.err.charAt(0).toLowerCase() + r.err.slice(1); return; }
     el.textContent = "~" + nf0.format(Math.round(r.wh / 10) * 10); el.dataset.tone = "info";
     note.textContent = "Tải đêm qua tính từ " + r.from + "h tối qua tới " + (r.to % 24) + "h sáng nay, trung bình khoảng " + nf0.format(r.avg) + "W. Ước tính theo mức pin ở hai giờ đó, có thể lệch 20–30%.";
@@ -758,6 +810,14 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     lastHistAt = now;
   }
 
+  async function loadReadings(){
+    lastReadingsAt = Date.now();
+    const r = await fetch(READINGS, {credentials:"omit"});
+    if (!r.ok) throw new Error("readings " + r.status);
+    readings = (await r.text()).split("\n").slice(1).map(line => line.split(",").map(Number))
+      .filter(x => x.length >= 3 && x.every(Number.isFinite) && x[1] > 0).map(([t, v, a]) => ({t: t*1000, v, a}));
+  }
+
   async function loadDays(){
     const req = ++dayReq, range = dayRange, now = Date.now(), p = localParts(now);
     const midnight = Date.UTC(p.y, p.m, p.d) - tz*3600e3;
@@ -860,6 +920,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       $("body").hidden = false;
       $("updated").textContent = "Số lúc " + (lastAt ? stamp(lastAt) : "--:--") + " · ID " + deviceId;
       lastBoard = {b, lastAt};
+      if (Date.now() - lastReadingsAt > 5*60e3) await loadReadings().catch(() => {});
       if (Date.now() - lastHistAt > 10*60e3) await loadHistory().catch(() => {});
       if (Date.now() - lastDaysAt > 30*60e3) await loadDays().catch(() => {});
       drawDays();
