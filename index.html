@@ -240,11 +240,11 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
         <div class="gauge" id="gauge" data-tone="none">
           <div class="cellcol"><div class="batt" id="gaugeBatt" role="img" aria-label="Mức pin ước tính">
             <div class="cell">
-              <div class="lay base"><div class="pct"><svg viewBox="8 2 30 44" aria-hidden="true"><path stroke-width="8" d="M30 5.5 14 26.5h9.5L19.5 43 35 20.5h-9.5z"/></svg><span class="n"></span></div></div>
-              <div class="lay full"><div class="pct"><svg viewBox="8 2 30 44" aria-hidden="true"><path stroke-width="8" d="M30 5.5 14 26.5h9.5L19.5 43 35 20.5h-9.5z"/></svg><span class="n"></span></div></div>
+              <div class="lay base"><div class="pct"><svg viewBox="8 2 30 44" aria-hidden="true"><path stroke-width="8" d="M30 5.5 14 26.5h9.5L19.5 43 35 20.5h-9.5z"/></svg><span class="n">--</span></div></div>
+              <div class="lay full"><div class="pct"><svg viewBox="8 2 30 44" aria-hidden="true"><path stroke-width="8" d="M30 5.5 14 26.5h9.5L19.5 43 35 20.5h-9.5z"/></svg><span class="n">--</span></div></div>
             </div>
           </div>
-          <div class="energy"><b id="gLeft"></b>/<span id="gCap"></span> Wh</div></div>
+          <div class="energy"><b id="gLeft" data-tone="none">--</b>/<span id="gCap"></span> Wh</div></div>
           <div class="cutoff" role="group" aria-label="Mạch bảo vệ"><svg viewBox="0 0 96 48" aria-hidden="true"><rect class="ln" x="17" y="3" width="62" height="42" rx="10"/><path class="ln" d="M3 29h27M66 29h27"/><path class="ln hue whole" style="stroke-width:5" d="M32 29h32"/><path class="ln hue broken" style="stroke-width:5" d="M32 29 56 13"/><circle cx="32" cy="29" r="5"/><circle cx="64" cy="29" r="5"/></svg><span class="state" id="cutState">--</span></div>
         </div></div>
       <svg class="wire lead" aria-hidden="true" width="24" height="52" viewBox="0 0 24 52"><path class="run" d="M12 5v36"/><path class="broken" d="M12 5v7M12 21v5M12 36v9"/><path d="M5 40l7 8 7-8"/></svg>
@@ -371,6 +371,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   try { const r = localStorage.getItem("mppt-days"); if (r === "7" || r === "30" || r === "month") dayRange = r; } catch (e) {}
   let deviceId = "", tz = 7, timer = 0, lastHistAt = 0, live = null, hist = null, lastBoard = null, readings = [], lastReadingsAt = 0;
 
+  // Last level this phone worked out, so a reload cannot undo a rise while charging or bring back a rebound at rest.
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem("mppt-level") || "null"); } catch (e) {}
   function readId(){
     const h = decodeURIComponent(location.hash.slice(1)).trim();
     if (/^[0-9]{4,12}$/.test(h)) return h;
@@ -408,7 +411,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   function renderSystem(){
     const n = sys.volts / 12;
     $("gCap").textContent = nf0.format(capWh(sys));
-    $("socNote").textContent = sys.name + ", tính theo " + sys.ah + "Ah, chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(pushPerAmp(sys)*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Máy sạc không đo được dòng tải, và áp bình tự tụt khoảng " + SETTLE_HOURS + " giờ sau khi hết sạc. Vì vậy trang chỉ cộng bù " + nfv.format(sys.sag*n) + "V cho tải khi ban đêm áp tụt đều từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trong 3 giờ liền. Sai số khoảng 10–20%.";
+    $("socNote").textContent = sys.name + ", tính theo " + sys.ah + "Ah, chứa đầy khoảng " + nf0.format(capWh(sys)) + " Wh. Mức pin ước tính theo áp bình, sát nhất lúc sáng sớm khi tắt hết tải. Lúc đang sạc, trang trừ phần áp do dòng sạc đẩy lên, khoảng " + nfv.format(pushPerAmp(sys)*n) + "V mỗi ampe, tối đa " + nfv.format(PUSH_MAX*n) + "V. Từ lúc dòng sạc buổi sáng lên 1A tới lúc xuống dưới 1A, số % chỉ tăng hoặc đứng yên. Máy sạc không đo được dòng tải, và áp bình tự tụt khoảng " + SETTLE_HOURS + " giờ sau khi hết sạc. Vì vậy trang chỉ cộng bù " + nfv.format(sys.sag*n) + "V cho tải khi ban đêm áp tụt đều từ " + nfv.format(FALL_PER_HOUR*n) + "V mỗi giờ trong 3 giờ liền. Sai số khoảng 10–20%.";
     $("restNote").textContent = "Lúc nghỉ (không sạc, không tải), bình từ " + nfv.format(sys.restOk) + "V trở lên là ổn. Đang sạc thì áp cao hơn, tới " + sys.nearFull + " khi gần đầy. Dưới " + nfv.format(sys.low) + "V là áp thấp, cần tắt bớt tải.";
     renderChecks();
   }
@@ -476,15 +479,17 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   const hoursNow = day => hist.v[day].map((v, h) => v != null && hist.s[day][h] === sys ? perBatt(v) : null);
   // The charger never measures the load. Claim one only at night, when the voltage has kept falling through
   // three full hours that all come after SETTLE_HOURS without charging. Missing hours mean no claim.
-  function loadRunning(u, now){
-    const volts = hoursNow("y").concat(hoursNow("t")), amps = hist.a.y.concat(hist.a.t), i = 24 + now.h;
+  // i: hours since yesterday 0h, mi: minutes into that hour.
+  function loadRunning(u, i, mi){
+    const volts = hoursNow("y").concat(hoursNow("t")), amps = hist.a.y.concat(hist.a.t);
     // Below 0.5A at night the reading is only the sensor's offset, so count weak current in daylight hours only.
     const idle = k => amps[k] != null && amps[k] < (k % 24 >= 6 && k % 24 < 18 ? 0.1 : 0.5);
+    if (i < 3 + SETTLE_HOURS) return false;
     for (let k = i - 3 - SETTLE_HOURS; k < i; k++) if (!idle(k)) return false;
     const seen = volts.slice(i - 3, i);
     if (seen.some(v => v == null) || seen[0] >= RESTED_V) return false;
     return seen[0] - seen[1] >= FALL_PER_HOUR && seen[1] - seen[2] >= FALL_PER_HOUR
-      && (seen[2] - u) / ((now.mi + 30) / 60) >= FALL_PER_HOUR;
+      && (seen[2] - u) / ((mi + 30) / 60) >= FALL_PER_HOUR;
   }
   // The status code alone is not enough: it still says "Đang sạc" after sunset. Current decides; code 2 or 4 (full) ends it early.
   function isCharging(b){
@@ -498,81 +503,120 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     chargedAt = Date.now(); chargedU = perBatt(b.batt) - pushAt(b.amp);
     try { localStorage.setItem("mppt-charged", chargedAt + "|" + chargedU.toFixed(3)); } catch (e) {}
   }
-  // Surface voltage still on each battery now that charging has stopped; 0 when there was none or a load has already pulled it off.
-  function surfaceLeft(u, now){
-    const amps = hist.a.y.concat(hist.a.t), volts = hoursNow("y").concat(hoursNow("t")), i = 24 + now.h;
-    let last = i - 1;
-    while (last >= 0 && !(last % 24 >= 6 && last % 24 < 18 && volts[last] != null && amps[last] >= CHARGE_ON)) last--;
-    const nowH = i + now.mi / 60, seenH = nowH - (Date.now() - chargedAt) / 3600e3;
-    const stop = seenH > last + 1 || last < 0 ? {h: seenH, u: chargedU} : {h: last + 1, u: volts[last] - pushAt(amps[last])};
+  // Surface voltage left on each battery at time t, for a charge that stopped at {t, u}; u is the voltage without the push.
+  // Whatever the voltage has lost since the stop came off the surface first, so a fall under load leaves nothing to subtract.
+  function surfaceAt(stop, t, u){
+    if (!stop) return 0;
     const start = Math.min(SURFACE_V, stop.u - SURFACE_FROM);
-    // Whatever the voltage has lost since the stop came off the surface first, so a fall under load leaves nothing to subtract.
-    return Math.max(0, Math.min(start * Math.exp(-Math.max(0, nowH - stop.h) / SURFACE_TAU), start - (stop.u - u)));
+    return Math.max(0, Math.min(start * Math.exp(-Math.max(0, t - stop.t) / 3600e3 / SURFACE_TAU), start - (stop.u - u)));
   }
-  // Highest level the battery can have reached today: the resting level at 4h-6h plus what the charger has put in since.
-  // An upper bound only. Loads are not measured, so part of those amp-hours never reached the battery; and the real capacity is
-  // probably below sys.ah, which would make the true rise per amp-hour steeper. Lights left on until morning pull the 4h-6h
-  // voltage, and this bound, too low. 100 when those hours are missing, had current, or ran on the other system.
-  function dayCeiling(b){
-    const p = localParts(Date.now()), dawn = Date.UTC(p.y, p.m, p.d, 4) - tz*3600e3;
+  // The two days as points, hours k0 to k1 counted from yesterday 0h. An hour with at least 6 of the 5-minute readings uses them,
+  // any other its hourly average. n: points in that hour.
+  function hourPoints(k0, k1){
+    const all = [];
+    for (let k = k0; k < k1; k++){
+      const day = k < 24 ? "y" : "t", h = k % 24, t0 = hist.start + k*3600e3, own = readings.filter(x => x.t >= t0 && x.t < t0 + 3600e3);
+      if (own.length >= 6) own.forEach(x => all.push({k, n: own.length, fine: true, from: x.t, at: x.t, v: x.v, a: x.a, of: sysAt(x.t, x.v)}));
+      else if (hist.v[day][h] != null && hist.a[day][h] != null) all.push({k, n: 1, from: t0, at: t0 + 1800e3, v: hist.v[day][h], a: hist.a[day][h], of: hist.s[day][h]});
+    }
+    return all;
+  }
+  // Level of the rested battery at 4h-6h, d = 0 for yesterday, 1 for today; null when those hours are missing, had current, or ran
+  // on the other system. Lights left on until morning pull that voltage, and this level, too low.
+  function dawnLevel(d){
+    const day = d ? "t" : "y", dawn = hist.start + (d*24 + 4)*3600e3;
     const fine = readings.filter(x => x.t >= dawn && x.t < dawn + 2*3600e3 && x.a < 0.05 && sysAt(x.t, x.v) === sys).map(x => perBatt(x.v));
     // Readings are in 0.1V steps: average at least 6 of them, otherwise use the hourly averages.
-    const rest = fine.length >= 6 ? fine : [4, 5].filter(h => hist.v.t[h] != null && hist.s.t[h] === sys && hist.a.t[h] != null && hist.a.t[h] < 0.05).map(h => perBatt(hist.v.t[h]));
-    if (!rest.length) return 100;
-    const start = socFromRest(rest.reduce((t, v) => t + v, 0) / rest.length);
-    return Math.min(100, start + todayWh(b) / b.batt * CHARGE_KEEP / sys.ah * 100);
+    const rest = fine.length >= 6 ? fine : [4, 5].filter(h => hist.v[day][h] != null && hist.s[day][h] === sys && hist.a[day][h] != null && hist.a[day][h] < 0.05).map(h => perBatt(hist.v[day][h]));
+    return rest.length ? socFromRest(rest.reduce((t, v) => t + v, 0) / rest.length) : null;
   }
-  function socContext(b){
-    const ctx = {night: isNight() && b.pv < 15, charging: isCharging(b), falling: false, fullToday: false, absorbHours: 0, surface: 0, ceiling: 100};
-    if (!hist) return ctx;
-    const p = localParts(Date.now()), today = hoursNow("t");
-    ctx.fullToday = today.some((v, h) => v != null && h < p.h && v >= FULL_V && hist.a.t[h] != null && hist.a.t[h] < tailAmp(sys));
-    ctx.absorbHours = today.filter((v, h) => v != null && h < p.h && v >= FULL_V).length;
-    ctx.falling = ctx.night && loadRunning(perBatt(b.batt), p);
-    // By day only, clouds included; at night the plain table takes over. A bank seen full today has already proved the bound wrong.
-    if (!ctx.night && !ctx.fullToday) ctx.ceiling = dayCeiling(b);
-    if (!ctx.charging) ctx.surface = surfaceLeft(perBatt(b.batt), p);
-    return ctx;
+  // Level by voltage while charging. held: hours already spent at the absorb level.
+  function chargeLevel(u, amp, held){
+    if (u >= FULL_V && amp < tailAmp(sys)) return 100;
+    // Lead-acid takes the full current up to about 80%, then the current tapers over the last 20%. So 0.1C or more caps at 80%,
+    // rising to 95% as the current nears the tail. Hours already spent at the absorb level add 5% each, never past 95%.
+    const c = Math.min(1, Math.max(0, (amp / sys.ah - 0.02) / 0.08));
+    return u >= FULL_V ? Math.min(95, 95 - 15 * c + 5 * held) : Math.min(95 - 15 * c, socFromRest(u - pushAt(amp)));
   }
-  // Three states: charging (subtract the push), just stopped (subtract the surface voltage, if any) and resting (plain table).
-  // Loads are not compensated, because the charger does not measure them and the voltage alone cannot tell a load from an
-  // emptier battery: lights on pull the voltage, and the percentage, below the real level.
-  function estimateSoc(b){
-    const ctx = socContext(b), u = perBatt(b.batt);
-    if (ctx.falling) return {pct: socFromRest(u + sys.sag), mode: "load"};
-    if (ctx.charging){
-      const full = u >= FULL_V, amps = "Đang sạc " + nf1.format(b.amp) + "A";
-      if (full && b.amp < tailAmp(sys)) return {pct: 100, mode: "absorb"};
-      // After the bank was full today, the charger's current mostly feeds the loads, not the bank.
-      if (ctx.fullToday && u < FLOAT_V) return {pct: socFromRest(u - pushAt(b.amp / 3)), mode: amps};
-      // Lead-acid takes the full current up to about 80%, then the current tapers over the last 20%. So 0.1C or more caps at 80%,
-      // rising to 95% as the current nears the tail. Hours already spent at the absorb level add 5% each, never past 95%.
-      const c = Math.min(1, Math.max(0, (b.amp / sys.ah - 0.02) / 0.08));
-      const cap = Math.min(95, 95 - 15 * c + (full ? 5 * ctx.absorbHours : 0));
-      // Under CHARGE_ON the loads take all of it and nothing pushes the battery up.
-      const push = b.amp < CHARGE_ON ? 0 : pushAt(b.amp);
-      const raw = full ? 100 : socFromRest(u - push);
-      return {pct: Math.min(cap, raw, ctx.ceiling), mode: full ? "absorb" : raw > cap ? "capped" : amps};
+  // Loads are not measured, so while charging a falling voltage may only mean less sun with the lights on, not an emptier battery.
+  // So the level is followed from yesterday 0h until now:
+  // - charging, by day at CHARGE_ON or more: starts at the dawn level and only rises. It is the level by voltage, but never more
+  //   than the dawn level plus what the charger has put in since.
+  // - otherwise the level by voltage, never above where charging left it. A rebound smaller than CUT_JUMP is ignored; a larger one
+  //   means a load was switched off.
+  function followLevel(b){
+    const now = Date.now(), H = 3600e3, jump = perBatt(CUT_JUMP) - 1e-6;
+    const list = hourPoints(0, 25 + hist.curHour).filter(x => x.of === sys && x.at < now);
+    list.push({k: Math.floor((now - hist.start) / H), at: now, v: b.batt, a: b.amp, live: true});
+    if (kept && kept.id === deviceId && kept.volts === sys.volts && kept.at >= hist.start && kept.at < now) list.push({...kept, kept: true});
+    list.sort((x, y) => x.at - y.at);
+    let level = null, top = 100, low = null, base = null, stop = null, day = -1, ah = 0, wh = 0, held = 0, mode = "Không sạc";
+    const rest = e => {
+      if (low == null) base = level;
+      if (low == null || e < low || e - low >= jump) low = e;
+      level = Math.min(base ?? 100, socFromRest(low));
+    };
+    for (const x of list){
+      if (x.kept){
+        if (!x.charging) rest(x.value);
+        else if (low == null && day === (x.at >= hist.start + 24*H ? 1 : 0)) level = Math.max(level, x.value);
+        continue;
+      }
+      const h = x.k % 24, d = x.k >= 24 ? 1 : 0, u = perBatt(x.v);
+      if (h >= 5 && h < 19 && (x.a >= CHARGE_ON || u >= FULL_V)){
+        if (day !== d){
+          const dawn = dawnLevel(d);
+          day = d; ah = wh = held = 0; level = dawn ?? 0; top = dawn ?? 100;
+        } else if (low != null) top = Math.min(top, level);
+        low = null;
+        // The live point stands for everything the charger's own counter has beyond the finished hours.
+        const add = x.live ? Math.max(0, todayWh(b) / (ah ? wh / ah : x.v) - ah) : x.a / x.n;
+        ah += add; wh += add * x.v; top = Math.min(100, top + add * CHARGE_KEEP / sys.ah * 100);
+        const est = chargeLevel(u, x.a, held);
+        // Full takes a whole hour at a small current; one low reading may be a cloud, and the level could not come back down.
+        const hv = hist.v[d ? "t" : "y"][h], ha = hist.a[d ? "t" : "y"][h];
+        if (est === 100 && !x.live && hv != null && ha != null && chargeLevel(perBatt(hv), ha, 0) === 100) top = 100;
+        level = Math.max(level, Math.min(est, top));
+        if (u >= FULL_V && !x.live) held += 1 / x.n;
+        stop = {t: x.fine || x.live ? x.at : x.at + H/2, u: u - pushAt(x.a)};
+        mode = est === 100 || u >= FULL_V ? "Đang nạp đầy" : "Đang sạc";
+      } else {
+        if (x.live && chargedAt > (stop ? stop.t : 0)) stop = {t: chargedAt, u: chargedU};
+        // A passing cloud: hold.
+        if (x.live && level != null && low == null && now - chargedAt < CHARGE_HOLD_MS) continue;
+        const loaded = (h < 6 || h >= 18) && loadRunning(u, x.k, (x.at - hist.start) / 60e3 % 60);
+        rest(loaded ? u + sys.sag : u - surfaceAt(stop, x.at, u));
+        mode = loaded ? "Đang dùng tải" : "Không sạc";
+      }
     }
-    if (u >= FLOAT_V) return {pct: Math.min(ctx.fullToday ? 100 : 95, ctx.ceiling), mode: "Bình chạm mốc đầy"};
-    return {pct: Math.min(socFromRest(u - ctx.surface), ctx.ceiling), mode: "Không sạc"};
+    kept = {id: deviceId, volts: sys.volts, at: now, charging: low == null, value: low == null ? level : low};
+    try { localStorage.setItem("mppt-level", JSON.stringify(kept)); } catch (e) {}
+    return {pct: level, mode};
+  }
+  // Without the hourly history there is only the voltage of this moment.
+  function estimateSoc(b){
+    if (hist) return followLevel(b);
+    const u = perBatt(b.batt);
+    return isCharging(b) ? {pct: chargeLevel(u, b.amp, 0), mode: "Đang sạc"} : {pct: socFromRest(u), mode: "Không sạc"};
   }
   function socNumbers(b){
     const {pct, mode} = estimateSoc(b), p = Math.round(Math.max(0, Math.min(100, pct)) / 5) * 5;
     return {p, mode, left: capWh(sys) * p / 100};
   }
-  function drawSoc(b){
-    const box = $("gauge"), s = socNumbers(b);
+  // Before the history has loaded the level would only be a guess from this moment, so it stays "--" until final.
+  function drawSoc(b, final){
+    const box = $("gauge");
     $("pBatt").textContent = nf1.format(b.batt) + "V";
     $("pAmp").textContent = nf1.format(b.amp) + "A";
     ["pBatt","pAmp"].forEach(id => { $(id).dataset.tone = "ok"; });
     const charging = b.amp >= 0.5 && !(isNight() && b.amp < 3);
     [box, $("flow")].forEach(el => el.toggleAttribute("data-charging", charging));
+    if (!hist && !final) return;
+    const s = socNumbers(b);
     const tone = b.batt < sys.low || s.p < 30 ? "bad" : s.p <= 50 ? "warn" : "ok";
     box.dataset.tone = tone; box.style.setProperty("--level", s.p + "%");
-    const label = s.mode === "Bình chạm mốc đầy" ? "Bình chạm mốc đầy" : s.mode === "capped" ? "Đang sạc, ước tính" : s.mode === "load" ? "Đang dùng tải" : s.mode === "absorb" ? "Đang nạp đầy" : "Pin ước tính";
     box.querySelectorAll(".n").forEach(el => { el.textContent = s.p + "%"; });
-    $("gaugeBatt").setAttribute("aria-label", "Pin ước tính khoảng " + s.p + "%. " + label);
+    $("gaugeBatt").setAttribute("aria-label", "Pin ước tính khoảng " + s.p + "%. " + s.mode);
     $("gLeft").textContent = nf0.format(Math.round(s.left));
     $("gLeft").dataset.tone = tone;
   }
@@ -586,15 +630,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   }
 
   // Last night runs from the afternoon, when the charger's current drops below CHARGE_ON for the last time, to the morning, when it
-  // is back at CHARGE_ON. An hour with at least 6 of the 5-minute readings uses them, any other its hourly average.
+  // is back at CHARGE_ON.
   function estimateNightLoad(){
     if (!hist) return {err: "Chưa có số liệu theo giờ."};
-    const H = 3600e3, midnight = hist.start + 24*H, all = [];
-    for (let k = 12; k < 24 + Math.min(12, hist.curHour); k++){
-      const day = k < 24 ? "y" : "t", h = k % 24, t0 = hist.start + k*H, own = readings.filter(x => x.t >= t0 && x.t < t0 + H);
-      if (own.length >= 6) own.forEach(x => all.push({k, fine: true, from: x.t, at: x.t, v: x.v, a: x.a, of: sysAt(x.t, x.v)}));
-      else if (hist.v[day][h] != null && hist.a[day][h] != null) all.push({k, from: t0, at: t0 + H/2, v: hist.v[day][h], a: hist.a[day][h], of: hist.s[day][h]});
-    }
+    const H = 3600e3, midnight = hist.start + 24*H, all = hourPoints(12, 24 + Math.min(12, hist.curHour));
     // The current sensor drifts at night, so only daylight hours can end or start the charging. No sun all afternoon: from 17h.
     const last = all.findLastIndex(x => x.k < 19 && x.a >= CHARGE_ON);
     const first = last >= 0 ? last + 1 : all.findIndex(x => x.k >= 17);
@@ -603,10 +642,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (!night.length || night[night.length-1].at < midnight) return {err: "Chưa đủ số liệu tới sáng nay."};
     // The night must be on the system in use now and above a flat battery, otherwise the voltage says nothing about the load.
     if (night.some(x => x.of !== sys || perBatt(x.v) < 9)) return {err: "Áp bình đêm qua bất thường nên không tính được."};
-    // Take off the surface voltage left by the charging, as surfaceLeft does, so its fading is not taken for a load.
+    // Take off the surface voltage left by the charging, so its fading is not taken for a load.
     const stop = last >= 0 && all[last].of === sys ? {t: all[first].from, u: perBatt(all[last].v) - pushAt(all[last].a)} : null;
-    const surface = stop ? Math.max(0, Math.min(SURFACE_V, stop.u - SURFACE_FROM)) : 0;
-    const rest = (t, u) => Math.min(RESTED_V, u - (surface ? Math.max(0, Math.min(surface * Math.exp(-(t - stop.t) / H / SURFACE_TAU), surface - (stop.u - u))) : 0));
+    const rest = (t, u) => Math.min(RESTED_V, u - surfaceAt(stop, t, u));
     const mean = (list, f) => list.reduce((n, x) => n + f(x), 0) / list.length;
     const hours = [...new Set(night.map(x => x.k))].map(k => night.filter(x => x.k === k)).filter(l => !l[0].fine || l.length >= 6)
       .map(l => { const t = mean(l, x => x.at); return {t, u: rest(t, perBatt(mean(l, x => x.v)))}; });
@@ -1028,7 +1066,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       if (Date.now() - lastDaysAt > 30*60e3) await loadDays().catch(() => {});
       drawDays();
       if (!b.offline) $("gWh").textContent = nf0.format(todayWh(b));
-      if (!b.offline && hist) drawSoc(b);
+      if (!b.offline) drawSoc(b, true);
       renderAlerts();
       renderLoad();
       renderStatus();
