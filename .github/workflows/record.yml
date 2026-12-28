@@ -34,15 +34,16 @@ jobs:
           code=0
           git ls-remote --exit-code --heads origin data > /dev/null || code=$?
           mkdir out
+          touch out/readings.csv
           if [ "$code" = 0 ]; then
             git fetch --quiet --depth 1 origin data
             git show FETCH_HEAD:readings.csv > out/readings.csv
           elif [ "$code" != 2 ]; then
             exit "$code"
           fi
-          before=$(cat out/readings.csv 2> /dev/null | sha256sum)
+          cp out/readings.csv out/before.csv
           python3 .github/record.py out/readings.csv
-          if [ "$before" = "$(cat out/readings.csv 2> /dev/null | sha256sum)" ]; then exit 0; fi
+          if cmp -s out/before.csv out/readings.csv; then exit 0; fi
 
           # One commit with no parent, so the branch holds only the current file and never grows.
           git config user.name "github-actions[bot]"
