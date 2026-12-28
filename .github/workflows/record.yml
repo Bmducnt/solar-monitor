@@ -1,0 +1,53 @@
+name: Record charger readings
+
+# Saves one reading of the charger to readings.csv on the data branch. The page reads it from raw.githubusercontent.com.
+# GitHub limits (docs: "Events that trigger workflows", schedule):
+# - 5 minutes is the shortest interval, and runs can start late or be dropped under load, mostly at the start of the hour.
+#   Hence the odd minutes, and the page copes with gaps.
+# - Schedules run only from the default branch.
+# - A public repository with no activity for 60 days gets its schedules disabled. The docs do not say whether pushes to the
+#   data branch count. If readings stop: gh workflow enable record.yml. The page falls back to the hourly API meanwhile.
+on:
+  schedule:
+    - cron: "3-58/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Save one reading
+        env:
+          CHARGER_ID: ${{ secrets.CHARGER_ID }}
+        run: |
+          set -euo pipefail
+          # Exit code 2 means the branch does not exist yet. Any other failure must stop here, or the old rows would be lost.
+          code=0
+          git ls-remote --exit-code --heads origin data > /dev/null || code=$?
+          mkdir out
+          if [ "$code" = 0 ]; then
+            git fetch --quiet --depth 1 origin data
+            git show FETCH_HEAD:readings.csv > out/readings.csv
+          elif [ "$code" != 2 ]; then
+            exit "$code"
+          fi
+          before=$(cat out/readings.csv 2> /dev/null | sha256sum)
+          python3 .github/record.py out/readings.csv
+          if [ "$before" = "$(cat out/readings.csv 2> /dev/null | sha256sum)" ]; then exit 0; fi
+
+          # One commit with no parent, so the branch holds only the current file and never grows.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          blob=$(git hash-object -w out/readings.csv)
+          tree=$(printf '100644 blob %s\treadings.csv\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" -m "data: readings up to $(date -u +%FT%H:%MZ)")
+          git push --quiet --force origin "$commit:refs/heads/data"
