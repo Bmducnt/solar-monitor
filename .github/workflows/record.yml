@@ -9,7 +9,7 @@ name: Record charger readings
 #   data branch count. If readings stop: gh workflow enable record.yml. The page falls back to the hourly API meanwhile.
 on:
   schedule:
-    - cron: "3-58/5 * * * *"
+    - cron: "3/5 * * * *"
   workflow_dispatch:
 
 permissions:
