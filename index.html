@@ -420,9 +420,13 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     const parts = String(j.get || "").split(">");
     const n = (parts[0] || "").split("|");
     if (parseInt(n[0] || "0", 10) === -1) return {offline:true};
+    // n[4] is the charger's own counter for the day. On the night of 28/12, with the panels still at 27V, it did not
+    // restart and carried the day before over, so todayWh adds up the hours instead. tens: average watts of the last 144 finished 10-minute slots.
+    const tens = (parts[2] || "").split(";").map(Number);
     return {
+      at: j.lastListenAt || 0, tens: tens.length === 144 && tens.every(Number.isFinite) ? tens : [],
       batt: parseFloat(n[0]||"0")/100, amp: parseFloat(n[1]||"0")/1000, pv: parseFloat(n[2]||"0")/100,
-      temp: parseFloat(n[3]||"0"), wh: parseFloat(n[4]||"0"), code: parseInt(n[6]||"0",10)
+      temp: parseFloat(n[3]||"0"), code: parseInt(n[6]||"0",10)
     };
   }
 
@@ -511,13 +515,13 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     return Math.max(0, Math.min(start * Math.exp(-Math.max(0, t - stop.t) / 3600e3 / SURFACE_TAU), start - (stop.u - u)));
   }
   // The two days as points, hours k0 to k1 counted from yesterday 0h. An hour with at least 6 of the 5-minute readings uses them,
-  // any other its hourly average. n: points in that hour.
+  // any other its hourly average. hrs: how long each point stands for.
   function hourPoints(k0, k1){
     const all = [];
     for (let k = k0; k < k1; k++){
       const day = k < 24 ? "y" : "t", h = k % 24, t0 = hist.start + k*3600e3, own = readings.filter(x => x.t >= t0 && x.t < t0 + 3600e3);
-      if (own.length >= 6) own.forEach(x => all.push({k, n: own.length, fine: true, from: x.t, at: x.t, v: x.v, a: x.a, of: sysAt(x.t, x.v)}));
-      else if (hist.v[day][h] != null && hist.a[day][h] != null) all.push({k, n: 1, from: t0, at: t0 + 1800e3, v: hist.v[day][h], a: hist.a[day][h], of: hist.s[day][h]});
+      if (own.length >= 6) own.forEach(x => all.push({k, hrs: Math.min(1, (Date.now() - t0) / 3600e3) / own.length, fine: true, from: x.t, at: x.t, v: x.v, a: x.a, of: sysAt(x.t, x.v)}));
+      else if (hist.v[day][h] != null && hist.a[day][h] != null) all.push({k, hrs: 1, from: t0, at: t0 + 1800e3, v: hist.v[day][h], a: hist.a[day][h], of: hist.s[day][h]});
     }
     return all;
   }
@@ -550,7 +554,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     list.push({k: Math.floor((now - hist.start) / H), at: now, v: b.batt, a: b.amp, live: true});
     if (kept && kept.id === deviceId && kept.volts === sys.volts && kept.at >= hist.start && kept.at < now) list.push({...kept, kept: true});
     list.sort((x, y) => x.at - y.at);
-    let level = null, top = 100, low = null, base = null, stop = null, day = -1, ah = 0, wh = 0, held = 0, mode = "Không sạc";
+    let level = null, top = 100, low = null, base = null, stop = null, day = -1, ah = 0, wh = 0, held = 0, began = 0, mode = "Không sạc";
     const rest = e => {
       if (low == null) base = level;
       if (low == null || e < low || e - low >= jump) low = e;
@@ -566,18 +570,18 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       if (h >= 5 && h < 19 && (x.a >= CHARGE_ON || u >= FULL_V)){
         if (day !== d){
           const dawn = dawnLevel(d);
-          day = d; ah = wh = held = 0; level = dawn ?? 0; top = dawn ?? 100;
+          day = d; ah = wh = held = 0; began = h; level = dawn ?? 0; top = dawn ?? 100;
         } else if (low != null) top = Math.min(top, level);
         low = null;
-        // The live point stands for everything the charger's own counter has beyond the finished hours.
-        const add = x.live ? Math.max(0, todayWh(b) / (ah ? wh / ah : x.v) - ah) : x.a / x.n;
+        // The live point stands for everything since charging began that the points before it do not cover.
+        const add = x.live ? Math.max(0, chargedWh(b, began) / (ah ? wh / ah : x.v) - ah) : x.a * x.hrs;
         ah += add; wh += add * x.v; top = Math.min(100, top + add * CHARGE_KEEP / sys.ah * 100);
         const est = chargeLevel(u, x.a, held);
         // Full takes a whole hour at a small current; one low reading may be a cloud, and the level could not come back down.
         const hv = hist.v[d ? "t" : "y"][h], ha = hist.a[d ? "t" : "y"][h];
         if (est === 100 && !x.live && hv != null && ha != null && chargeLevel(perBatt(hv), ha, 0) === 100) top = 100;
         level = Math.max(level, Math.min(est, top));
-        if (u >= FULL_V && !x.live) held += 1 / x.n;
+        if (u >= FULL_V && !x.live) held += x.hrs;
         stop = {t: x.fine || x.live ? x.at : x.at + H/2, u: u - pushAt(x.a)};
         mode = est === 100 || u >= FULL_V ? "Đang nạp đầy" : "Đang sạc";
       } else {
@@ -822,7 +826,9 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       const pvOn = [], isOn = (day, h) => { const v = hist.pv[day][h]; return v != null && v > 15; };
       [19,20,21,22,23].forEach(h => { if (isOn("y", h)) pvOn.push(h); });
       [0,1,2,3,4,19,20,21,22,23].forEach(h => { if (h < hist.curHour && isOn("t", h)) pvOn.push(h); });
-      if (pvOn.length)
+      // Last night's hours are worth a card only when there is something to switch off: from 17:30 to 5:00.
+      const at = localParts(Date.now()), clock = at.h*60 + at.mi;
+      if (pvOn.length && (clock >= 17*60 + 30 || clock < 5*60))
         out.push(["warn","Ban đêm cầu dao tấm pin còn bật","Không có nắng mà tấm pin vẫn báo trên 15V ở "+pvOn.length+" giờ ban đêm (từ "+pvOn[0]+"h).","Tối gạt cầu dao tấm pin OFF, sáng gạt ON."]);
       // Voltage falls ~2V on its own when charging stops, so count only the part below FLOAT_V.
       const drops = [];
@@ -987,10 +993,24 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     lastDaysAt = now;
   }
   // The charger restarts its own daily counter when the battery is swapped, so take the larger of the two.
-  function todayWh(b){
-    const row = days && days.list.find(d => d.key === days.todayKey);
-    return Math.max(b.wh, row ? row.wh : 0);
+  // Energy from the charger between hour `from` and now, today in local time. A finished hour is its average power for one hour,
+  // even when some samples are missing, as for the past days. An hour the history does not have yet, and the running one, come from
+  // the 10-minute slots, plus the power of this moment since the last slot. Hours missing from both count as nothing.
+  function chargedWh(b, from){
+    const H = 3600e3, SLOT = 600e3, p = localParts(Date.now()), day0 = Date.UTC(p.y, p.m, p.d) - tz*H;
+    const known = hist && hist.start + 24*H === day0, on = b && !b.offline, edge = on ? Math.floor(b.at / SLOT) * SLOT : 0;
+    let sum = 0;
+    for (let h = from; h <= p.h; h++){
+      const t0 = day0 + h*H, t1 = t0 + H;
+      if (known && h < hist.curHour && hist.w.t[h] != null){ sum += hist.w.t[h]; continue; }
+      if (!on) continue;
+      b.tens.forEach((w, i) => { const t = edge - (b.tens.length - i)*SLOT; if (t >= t0 && t < t1) sum += Math.max(0, w) / 6; });
+      const since = b.tens.length ? edge : t0;
+      if (since >= t0 && b.at >= since && b.at < t1) sum += b.batt * b.amp * (b.at - since) / H;
+    }
+    return sum;
   }
+  const todayWh = b => chargedWh(b, 0);
   function drawSeg(){
     document.querySelectorAll("#daySeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.range === dayRange)));
   }
@@ -1000,7 +1020,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (!days || days.range !== dayRange){ el.textContent = ""; sum.textContent = "Đang đọc số liệu."; return; }
     el.textContent = "";
     const live = lastBoard && !lastBoard.b.offline ? lastBoard.b : null;
-    const list = days.list.map(d => d.key === days.todayKey ? {...d, today:true, wh: live ? todayWh(live) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
+    const list = days.list.map(d => d.key === days.todayKey ? {...d, today:true, wh: live || hist ? todayWh(live) : d.wh, peak: live ? Math.max(d.peak, Math.floor(live.batt*live.amp)) : d.peak} : d);
     const kwh = new Intl.NumberFormat("vi-VN",{minimumFractionDigits:2,maximumFractionDigits:2});
     if (!list.length){ sum.textContent = "Chưa có số liệu ban ngày trong khoảng này."; return; }
     const total = list.reduce((t, d) => t + d.wh, 0), full = list.filter(d => !d.today);
