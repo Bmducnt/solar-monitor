@@ -212,7 +212,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
   <section class="sky" id="sky" aria-label="Thời tiết và điện đã sạc hôm nay" hidden>
     <div class="three">
       <div id="skyNow" data-off><span id="skyIcon"></span><span><b id="skyText">--</b><span class="k">Thời tiết</span></span></div>
-      <div id="skySet" data-off><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ln" d="M24 7v9.5M19.8 12.6l4.2 4.2 4.2-4.2M6 38.5h36"/><path d="M15 33.5a9 9 0 0 1 18 0z"/><path class="ln hue" d="M7 32.5h2.6M38.4 32.5H41M11.6 20.6l2 2M36.4 20.6l-2 2"/></svg><span><b id="skySunset">--</b><span class="k">Mặt trời lặn</span></span></div>
+      <div id="skyOut" data-off><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ln" d="M18.5 25.6V12.5a5.5 5.5 0 0 1 11 0v13.1a9 9 0 1 1-11 0z"/><circle class="hue" cx="24" cy="32.7" r="4.4"/><path class="ln hue" d="M24 32V18.5"/></svg><span><b id="skyTemp">--</b><span class="k">Ngoài trời</span></span></div>
       <div id="skyWh" data-off><svg viewBox="0 0 48 48" aria-hidden="true"><path class="ln" d="M9 14h27a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V18a4 4 0 0 1 4-4zM44.5 21.5v5"/><path class="hue" stroke-width="1.6" d="M25 16.5 16 25.3h5.6L19.8 31.5l9.2-8.8h-5.6z"/></svg><span><b><span id="gWh">--</span> Wh</b><span class="k">Đã sạc hôm nay</span></span></div>
     </div>
   </section>
@@ -917,7 +917,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
 
   // Weather at the panels, not at the phone: the district centre rounded to 0.1 degree. Open-Meteo is free without a key; its licence
   // (CC BY 4.0) requires the credit in the page footer.
-  const WEATHER = "https://api.open-meteo.com/v1/forecast?latitude=21.2&longitude=105.5&current=weather_code,is_day&daily=sunset&timezone=Asia%2FHo_Chi_Minh&forecast_days=1";
+  const WEATHER = "https://api.open-meteo.com/v1/forecast?latitude=21.2&longitude=105.5&current=temperature_2m,weather_code,is_day&daily=sunset&timezone=Asia%2FHo_Chi_Minh&forecast_days=1";
   const SKY = {
     sun: '<circle cx="24" cy="24" r="8.6"/><g class="ln hue"><path d="M24 7v4.2" transform="rotate(0 24 24)"/><path d="M24 7v4.2" transform="rotate(45 24 24)"/><path d="M24 7v4.2" transform="rotate(90 24 24)"/><path d="M24 7v4.2" transform="rotate(135 24 24)"/><path d="M24 7v4.2" transform="rotate(180 24 24)"/><path d="M24 7v4.2" transform="rotate(225 24 24)"/><path d="M24 7v4.2" transform="rotate(270 24 24)"/><path d="M24 7v4.2" transform="rotate(315 24 24)"/></g>',
     moon: '<path d="M21.6 8.4a16 16 0 1 0 18 20.8 13.5 13.5 0 0 1-18-20.8z"/><circle class="hue" cx="35" cy="14" r="2.4"/>',
@@ -941,9 +941,10 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     if (code >= 95 && code <= 99) return ["Dông", "storm"];
     return null;
   }
-  function drawSky(sky, sunset){
-    $("skyNow").toggleAttribute("data-off", !sky); $("skySet").toggleAttribute("data-off", !sunset);
-    $("skyText").textContent = sky ? sky[0] : "--"; $("skySunset").textContent = sunset || "--";
+  function drawSky(sky, temp){
+    const hasTemp = Number.isFinite(temp);
+    $("skyNow").toggleAttribute("data-off", !sky); $("skyOut").toggleAttribute("data-off", !hasTemp);
+    $("skyText").textContent = sky ? sky[0] : "--"; $("skyTemp").textContent = hasTemp ? Math.round(temp) + "°C" : "--";
     $("skyIcon").innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true">' + SKY[sky ? sky[1] : "cloud"] + "</svg>";
   }
   // Minutes after midnight. 17:00 until the weather has loaded: a little before the earliest sunset of the year there.
@@ -957,8 +958,8 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
       if (!r.ok) throw new Error("weather " + r.status);
       const j = await r.json(), sunset = String(j.daily.sunset[0]).slice(11, 16);
       if (/^\d\d:\d\d$/.test(sunset)) sunsetMin = sunset.slice(0, 2)*60 + Number(sunset.slice(3));
-      drawSky(skyOf(j.current.weather_code, j.current.is_day === 1), /^\d\d:\d\d$/.test(sunset) ? sunset : "");
-    } catch (e) { drawSky(null, ""); skyAt = Date.now() - 14*60e3; }
+      drawSky(skyOf(j.current.weather_code, j.current.is_day === 1), j.current.temperature_2m);
+    } catch (e) { drawSky(null, null); skyAt = Date.now() - 14*60e3; }
   }
 
   async function loadReadings(){
@@ -1105,7 +1106,7 @@ button .ic{width:15px;height:15px;margin-right:6px;vertical-align:-2px}
     }
     try { localStorage.setItem("mppt-id", deviceId); } catch (e) {}
     $("askForm").hidden = true; $("refresh").hidden = false;
-    $("sky").hidden = false; drawSky(null, "");
+    $("sky").hidden = false; drawSky(null, null);
     lastHistAt = 0; lastDaysAt = 0; skyAt = 0; load(); timer = setInterval(load, 30e3);
   }
 
